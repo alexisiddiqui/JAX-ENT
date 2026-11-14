@@ -36,35 +36,32 @@ import numpy as np
 import pandas as pd
 from scipy.optimize import minimize
 from scipy.special import logsumexp
-from scipy.stats import norm
 
 HERE = Path(__file__).resolve().parent
 EXPERIMENT = HERE.parent
 FIT = EXPERIMENT/"fitting"/"jaxENT"
 sys.path.insert(0, str(FIT))
 import run_moprp_recipe_sidecars as R  # noqa: E402
+from jaxent.src.analysis.gci_selection import gci_triple as _lib_gci_triple  # noqa: E402
+from jaxent.src.analysis.gci_selection import select_min, select_rule_d, sidak_threshold  # noqa: E402
 
 DEFAULT_OUT = HERE/"_moprp_recipe_sidecars_20261106"
 CLUSTERS = EXPERIMENT/"analysis/_MoPrP_analysis_clusters_feature_spec_AF2_test/clusters"
 ALPHA = 0.05
-ALPHA_EACH = 1-0.95**(1/3)
 ESS_MIN = 0.10
 FMS = 1000.0  # template forward_model_scaling
 STATES = ["Folded", "PUF1", "PUF2", "PUF3", "unfolded", "PUF2-like"]
 
 
 def t_n(n, alpha=ALPHA):
-    return float(norm.ppf(0.5+0.5*(1-alpha)**(1.0/n)))
+    """Sidak threshold (library: jaxent.src.analysis.gci_selection.sidak_threshold)."""
+    return sidak_threshold(n, alpha)
 
 
 def gci_triple(z):
-    z = np.ravel(z)
-    n = len(z)
-    tT = float(norm.ppf(0.5+0.5*(1-ALPHA_EACH)**(1/n)))
-    thrS, thrQ = float(norm.ppf(1-ALPHA_EACH/2)), float(norm.ppf(1-ALPHA_EACH))
-    T, S, Q = float(np.abs(z).max()), float(z.sum()/np.sqrt(n)), float((np.sum(z**2)-n)/np.sqrt(2*n))
-    code = ("" if T <= tT else "t")+("" if abs(S) <= thrS else "s")+("" if Q <= thrQ else "q")
-    return dict(T_n=T, S_n=S, Q_n=Q, gci_code=(code or "P")+("o" if Q < -thrQ else ""))
+    """GCI T_n / S_n / Q_n and code (library: jaxent.src.analysis.gci_selection.gci_triple)."""
+    g = _lib_gci_triple(z, ALPHA)
+    return {k: g[k] for k in ("T_n", "S_n", "Q_n", "gci_code")}
 
 
 def targets_and_mapping():
@@ -261,7 +258,8 @@ def select(g):
     c = g[g.ESS >= ESS_MIN]
     mf = c.ho_n_flags.min()
     fs = c[c.ho_n_flags == mf]
-    return {"D": fs.F.idxmin(), "C": c.ho_chi2.idxmin()}, int(mf), len(fs), len(c)
+    return ({"D": select_rule_d(g, ESS_MIN, flags="ho_n_flags", F="F"), "C": select_min(c, "ho_chi2")},
+            int(mf), len(fs), len(c))
 
 
 def main():
