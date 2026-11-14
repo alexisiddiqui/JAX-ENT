@@ -47,6 +47,9 @@ def main() -> None:
     parser.add_argument("--ensemble", choices=["iso_tri", "iso_bi"], default="iso_bi")
     parser.add_argument("--split-types", default="random,sequence,sequence_cluster,stratified,spatial")
     parser.add_argument("--num-splits", type=int, default=3)
+    parser.add_argument("--n-clusters", type=int, default=None,
+                        help="sequence clusters for sequence_cluster(_stratified) (default: run_data_splits' 25)")
+    parser.add_argument("--plot", action="store_true", help="save a split visualisation per split")
     args = parser.parse_args()
     if args.num_splits < 1:
         parser.error("--num-splits must be >= 1")
@@ -157,6 +160,8 @@ def main() -> None:
             split_type=split_type,
             remove_overlap=remove_overlap,
             universe=universe,  # Pass universe to run_data_splits
+            plot=args.plot,
+            **({} if args.n_clusters is None else {"n_clusters": args.n_clusters}),
         )
 
     print(f"\nAll splits completed and saved to: {output_dir}")

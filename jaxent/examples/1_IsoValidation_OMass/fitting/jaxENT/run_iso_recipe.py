@@ -1,0 +1,364 @@
+#!/usr/bin/env python3
+"""TeaA ISO control for the reweighting recipe, through the first-party jaxent pipeline.
+
+The recipe (as used for MoPrP and aSyn): sigma-weighted MSE fit with BV fixed, reverse KL(w || uniform) / S frame
+regulariser, inner Adam step 0.1, final states + prior as candidates, rule D (GCI with the measured sigma) selection.
+Here the answer is known: a self-consistent target (data/generate_iso_targets.py, frame_uptake, BV 0.35 / 2.0,
+40 % open / 60 % closed) with i.i.d. Gaussian noise, so recovery % tests the whole recipe.
+
+Inputs (fitting/jaxENT/_self_consistent_iso/):
+  * target_frame_uptake/residue_noise<sigma>_seed<k>/  noisy residue targets (generate_iso_targets.py --add-noise-to;
+    identical to the selgci study's noisy targets), one sigma for every cell
+  * datasplits_seqclu3/sequence_cluster_stratified/split_00k/  cluster-stratified splits (splitdata_ISO.py
+    --split-types sequence_cluster_stratified --n-clusters 3) made on the noiseless target; the same residue
+    membership is used for every noise realisation
+  * fit_features/features_iso_{bi,tri}.npz  ISO_BI (874 frames) / ISO_TRI (2225 frames), k_int min^-1
+
+Fit (common.optimization.run_optimization, compiled): BV_model standard uptake forward, frame_averaging_mode
+"frame_uptake" (the target's semantics), bc 0.35 / bh 2.0 fixed; hdx_uptake_sigma_MSE_loss with precision
+diag(1/sigma^2) (trace-normalised by the loader); frame_regularizer maxent_reverse_KL_logp0_loss with uniform log p0,
+start uniform; Adam, learning_rate 1.0 (gradient pre-scale), inner_step_size 0.1, 2000 steps, forward_model_scaling
+1000, EMA 0.5 (the aSyn residue-PF campaign settings).
+
+Strength: runs are indexed by the study scale S of  chi2/cell + KL / S.  The pipeline minimises
+1000/(1 + S_p) [S_p L + KL] with L = 1/2 H chi2/cell, H = n / sum 1/sigma^2 (the trace normalisation), so
+S_p = 2 S / H (run_moprp_recipe_sidecars.py derivation); with one sigma, H = sigma^2.
+
+  python jaxent/examples/1_IsoValidation_OMass/fitting/jaxENT/run_iso_recipe.py --phase prepare
+  python .../run_iso_recipe.py --phase fit --jobs 10
+Selection: jaxent/examples/1_IsoValidation_OMass/analysis/select_iso_recipe.py
+"""
+from __future__ import annotations
+
+import argparse
+import concurrent.futures
+import contextlib
+from dataclasses import asdict, dataclass
+from datetime import datetime, timezone
+import hashlib
+import io
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import time
+
+import numpy as np
+
+HERE = Path(__file__).resolve().parent
+EXAMPLE = HERE.parents[1]
+REPO = EXAMPLE.parents[2]
+SC = HERE / "_self_consistent_iso"
+TARGET = SC / "target_frame_uptake"
+SPLITS_SRC = SC / "datasplits_seqclu3" / "sequence_cluster_stratified"
+FEATURES = SC / "fit_features"
+DEFAULT_OUTPUT = SC / "recipe_seqclu3_20261114"
+SPLIT_TYPE = "sequence_cluster_stratified"
+ENSEMBLES = ("iso_bi", "iso_tri")
+SIGMAS = (0.01, 0.02)
+SEEDS = (0, 1, 2)
+N_SPLITS = 3
+S_GRID = tuple(float(x) for x in np.logspace(-2.5, 2.5, 21))
+TIMEPOINTS = (0.167, 1.0, 10.0, 60.0, 120.0)
+BC, BH = 0.35, 2.0
+N_STEPS = 2000
+INNER_STEP = 0.1
+OPT = dict(learning_rate=1.0, optimizer="adam", ema_alpha=0.5, forward_model_scaling=1000.0, step_chunk_size=100,
+           lr_adjustment=True, convergence_rates=[1e-1, 1e-2, 1e-3, 1e-4, 1e-5, 1e-6, 1e-7, 1e-8], tolerance=1e-10)
+
+
+def noise_tag(sigma, seed):
+    return f"residue_noise{sigma:g}_seed{seed}"
+
+
+def digest(path):
+    return hashlib.sha256(Path(path).read_bytes()).hexdigest()
+
+
+def write_json(path, value):
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(".tmp.json")
+    tmp.write_text(json.dumps(value, indent=2, sort_keys=True, default=str))
+    tmp.replace(path)
+
+
+def git_head():
+    try:
+        head = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=REPO, text=True).strip()
+        dirty = bool(subprocess.check_output(["git", "status", "--porcelain"], cwd=REPO, text=True).strip())
+        return dict(head=head, dirty=dirty)
+    except (OSError, subprocess.CalledProcessError):
+        return dict(head="unknown", dirty=None)
+
+
+def fitting_code_sha256():
+    paths = list((REPO / "jaxent/src").rglob("*.py"))
+    common = REPO / "jaxent/examples/common"
+    paths += [common / n for n in ("optimization.py", "config.py", "loading.py", "losses.py", "uptake_models.py")]
+    paths += [Path(__file__)]
+    return {str(p.relative_to(REPO)): digest(p) for p in sorted(set(paths))}
+
+
+def strength_for(S, sigma):
+    """pipeline maxent_scaling S_p for study scale S (S_p = 2 S / H, H = sigma^2 for one sigma)."""
+    return 2.0 * S / sigma ** 2
+
+
+# ============================================================================ specs
+@dataclass(frozen=True)
+class RunSpec:
+    ensemble: str
+    sigma: float
+    seed: int
+    split_idx: int
+    s_index: int
+    S: float                # study scale (chi2/cell + KL/S)
+    maxent_scaling: float   # pipeline S_p (KL weight 1/S_p)
+    n_steps: int
+    output_dir: str
+    inner_step_size: float = INNER_STEP
+    frame_averaging_mode: str = "frame_uptake"
+
+    @property
+    def run_id(self):
+        return (f"ISO_{self.ensemble[4:].upper()}_sigMSE_s{self.sigma:g}_seed{self.seed}_{SPLIT_TYPE}"
+                f"_split{self.split_idx:03d}_S{self.s_index:02d}_{self.S:.4g}")
+
+    @property
+    def run_dir(self):
+        return (Path(self.output_dir) / "runs" / self.ensemble / noise_tag(self.sigma, self.seed)
+                / f"split{self.split_idx:03d}" / self.run_id)
+
+    @property
+    def history_path(self):
+        return self.run_dir / f"{self.run_id}_results.hdf5"
+
+    @property
+    def config_path(self):
+        return self.run_dir / f"{self.run_id}_config.json"
+
+    @property
+    def datasplit_dir(self):
+        return Path(self.output_dir) / "datasplits" / noise_tag(self.sigma, self.seed)
+
+    @property
+    def precision_path(self):
+        return self.datasplit_dir / "precision.npz"
+
+
+def build_specs(output_dir, ensembles=ENSEMBLES, sigmas=SIGMAS, seeds=SEEDS, splits=range(N_SPLITS),
+                s_indices=None, n_steps=N_STEPS):
+    specs = []
+    for ens in ensembles:
+        for sigma in sigmas:
+            for seed in seeds:
+                for k in splits:
+                    for i, S in enumerate(S_GRID):
+                        if s_indices is not None and i not in s_indices:
+                            continue
+                        specs.append(RunSpec(ensemble=ens, sigma=sigma, seed=seed, split_idx=k, s_index=i, S=S,
+                                             maxent_scaling=float(strength_for(S, sigma)), n_steps=n_steps,
+                                             output_dir=str(output_dir)))
+    if len({s.run_id for s in specs}) != len(specs):
+        raise ValueError("duplicate run ids")
+    return specs
+
+
+# ============================================================================ prepare
+def prepare(out):
+    import jaxent.src.interfaces.topology as pt
+    from jaxent.src.custom_types.datapoint import ExpD_Datapoint
+    from jaxent.src.custom_types.HDX import HDX_peptide
+
+    segs = np.loadtxt(TARGET / "residue" / "target_segs.txt", dtype=int, ndmin=2)
+    clean = np.loadtxt(TARGET / "residue" / "target_dfrac.dat")
+    membership = {}
+    for k in range(N_SPLITS):
+        sd = SPLITS_SRC / f"split_{k:03d}"
+        membership[k] = {part: [t.fragment_index for t in pt.PTSerialiser.load_list_from_json(sd / f"{part}_topology.json")]
+                         for part in ("train", "val")}
+        if set(membership[k]["train"]) & set(membership[k]["val"]):
+            raise ValueError(f"split {k}: train and val share fragments")
+    info = {}
+    for sigma in SIGMAS:
+        for seed in SEEDS:
+            tag = noise_tag(sigma, seed)
+            src = TARGET / tag
+            y = np.loadtxt(src / "target_dfrac.dat")
+            if not np.array_equal(np.loadtxt(src / "target_segs.txt", dtype=int, ndmin=2), segs):
+                raise ValueError(f"{tag}: segments differ from the noiseless residue layout")
+            data = [HDX_peptide(dfrac=[float(v) for v in y[i]],
+                                top=pt.TopologyFactory.from_range(chain="A", start=int(s), end=int(e), fragment_index=i,
+                                                                  peptide=True, peptide_trim=1, fragment_name="TeaISO"))
+                    for i, (s, e) in enumerate(segs)]
+            ds = out / "datasplits" / tag
+            save = lambda items, stem: ExpD_Datapoint.save_list_to_files(
+                items, json_path=str(stem) + "_topology.json", csv_path=str(stem) + "_dfrac.csv")
+            ds.mkdir(parents=True, exist_ok=True)
+            save(data, ds / "full_dataset")
+            for k, m in membership.items():
+                sd = ds / SPLIT_TYPE / f"split_{k:03d}"
+                sd.mkdir(parents=True, exist_ok=True)
+                save([data[i] for i in m["train"]], sd / "train")
+                save([data[i] for i in m["val"]], sd / "val")
+            np.savez(ds / "precision.npz", precision=np.eye(len(segs)) / sigma ** 2)
+            info[tag] = dict(sigma=sigma, seed=seed, rms_noise=float(np.sqrt(np.mean((y - clean) ** 2))),
+                             dfrac_sha256=digest(src / "target_dfrac.dat"))
+    write_json(out / "datasplits" / "membership.json", membership)
+    return info, membership
+
+
+# ============================================================================ fit
+def configured_model():
+    import jax.numpy as jnp
+    from jaxent.examples.common.uptake_models import build_uptake_model
+    from jaxent.src.custom_types.key import m_key
+    model = build_uptake_model("standard", jnp.asarray(TIMEPOINTS), kint_unit="min^-1", time_unit="min")
+    model.forward[m_key("HDX_peptide")].frame_averaging_mode = "frame_uptake"
+    p = model.params
+    if not (np.isclose(np.asarray(p.bv_bc).item(), BC) and np.isclose(np.asarray(p.bv_bh).item(), BH)):
+        raise ValueError("BV defaults are not 0.35 / 2.0")
+    return model
+
+
+def run_fit(spec):
+    import jax.numpy as jnp
+    from jaxent.examples.common import loading
+    from jaxent.examples.common.config import LossConfig, OptimizationConfig
+    from jaxent.examples.common.losses import maxent_reverse_KL_logp0_loss
+    from jaxent.examples.common.optimization import create_data_loaders, run_optimization
+    with contextlib.redirect_stdout(io.StringIO()):
+        features, topology = loading.load_features_and_topology(str(FEATURES), spec.ensemble)
+        train, val, full, _ = loading.load_experimental_data("", str(spec.datasplit_dir), SPLIT_TYPE, spec.split_idx)
+    model = configured_model()
+    options = OptimizationConfig(**OPT, n_steps=spec.n_steps, inner_step_size=spec.inner_step_size,
+                                 covariance_matrix_path=str(spec.precision_path))
+    loss = LossConfig(primary_loss="hdx_uptake_sigma_MSE_loss", maxent_scaling=spec.maxent_scaling,
+                      optimize_bv_params=False)
+    n_frames = features.features_shape[-1]
+    log_p0 = jnp.full((n_frames,), -np.log(n_frames), dtype=jnp.float32)
+    t0 = time.time()
+    with contextlib.redirect_stdout(io.StringIO()):
+        loader = create_data_loaders(full, train, val, features, topology)
+        run_optimization(train_data=train, val_data=val, prior_data=loader, features=features, feature_top=topology,
+                         forward_model=model, model_parameters=model.params, convergence=options.convergence_rates,
+                         loss_config=loss, opt_config=options, name=spec.run_id, output_dir=str(spec.run_dir),
+                         execution_mode="compiled",
+                         frame_regularizer=("maxent_reverse_KL_logp0_loss", maxent_reverse_KL_logp0_loss, log_p0,
+                                            1.0 / spec.maxent_scaling))
+    config = json.loads(spec.config_path.read_text())
+    config["iso_recipe"] = dict(spec=asdict(spec), training_loss="hdx_uptake_sigma_MSE_loss, precision diag(1/sigma^2)",
+                                regulariser="KL(w || uniform) maxent_reverse_KL_logp0_loss, start uniform",
+                                bv_fixed=[BC, BH], fit_seconds=time.time() - t0, code_sha256=digest(Path(__file__)))
+    write_json(spec.config_path, config)
+    print(f"Completed {spec.run_id} in {time.time() - t0:.0f}s", flush=True)
+
+
+def completed(spec):
+    if not spec.history_path.exists() or not spec.config_path.exists():
+        return False
+    try:
+        stored = json.loads(spec.config_path.read_text()).get("iso_recipe", {}).get("spec")
+        return stored is not None and RunSpec(**stored) == spec
+    except (OSError, ValueError, TypeError):
+        return False
+
+
+def execute(specs, args):
+    pending = [s for s in specs if not completed(s)]
+    cores = sorted(os.sched_getaffinity(0))
+    for name in ("logs", "specs"):
+        (args.output_dir / name).mkdir(exist_ok=True)
+
+    def queue(slot):
+        failures = []
+        for spec in pending[slot::args.jobs]:
+            path = args.output_dir / "specs" / f"{spec.run_id}.json"
+            write_json(path, asdict(spec))
+            with (args.output_dir / "logs" / f"{spec.run_id}.log").open("w") as log:
+                cmd = ["taskset", "-c", ",".join(map(str, cores[2 * slot:2 * slot + 2])), sys.executable,
+                       str(Path(__file__).resolve()), "--worker-spec", str(path)]
+                code = subprocess.run(cmd, stdout=log, stderr=subprocess.STDOUT,
+                                      env={**os.environ, "OPENBLAS_NUM_THREADS": "1", "OMP_NUM_THREADS": "2"}).returncode
+            print(f"Fit {spec.run_id}: exit {code}", flush=True)
+            if code:
+                failures.append(spec.run_id)
+        return failures
+    print(f"Fitting {len(pending)} of {len(specs)} runs with {args.jobs} jobs", flush=True)
+    t0 = time.time()
+    with concurrent.futures.ThreadPoolExecutor(max_workers=args.jobs) as pool:
+        failures = [n for g in pool.map(queue, range(args.jobs)) for n in g]
+    print(f"Fit phase wall time {time.time() - t0:.0f}s", flush=True)
+    if failures:
+        raise RuntimeError(f"failed fits: {failures}")
+
+
+# ============================================================================ main
+def main():
+    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    ap.add_argument("--phase", choices=("prepare", "fit"), default="prepare")
+    ap.add_argument("--jobs", type=int, default=10)
+    ap.add_argument("--output-dir", type=Path, default=DEFAULT_OUTPUT)
+    ap.add_argument("--ensembles", default=",".join(ENSEMBLES))
+    ap.add_argument("--sigmas", default=",".join(f"{s:g}" for s in SIGMAS))
+    ap.add_argument("--seeds", default=",".join(map(str, SEEDS)))
+    ap.add_argument("--splits", default=",".join(map(str, range(N_SPLITS))))
+    ap.add_argument("--s-indices", help="comma-separated S grid indices (default: all)")
+    ap.add_argument("--n-steps", type=int, default=N_STEPS)
+    ap.add_argument("--worker-spec", type=Path)
+    args = ap.parse_args()
+    if args.worker_spec:
+        spec = RunSpec(**json.loads(args.worker_spec.read_text()))
+        if not completed(spec):
+            run_fit(spec)
+        return
+    args.output_dir = args.output_dir.resolve()
+    args.output_dir.mkdir(parents=True, exist_ok=True)
+    mpath = args.output_dir / "manifest.json"
+    manifest = json.loads(mpath.read_text()) if mpath.exists() else {}
+    if args.phase == "prepare":
+        info, membership = prepare(args.output_dir)
+        inputs = [TARGET / "manifest.json", TARGET / "noise_manifest.json", TARGET / "residue" / "target_dfrac.dat",
+                  TARGET / "residue" / "target_segs.txt", TARGET / "target_frame_weights.npy",
+                  TARGET / "target_state_labels.npy"]
+        inputs += [SPLITS_SRC / f"split_{k:03d}" / f"{p}_topology.json" for k in range(N_SPLITS) for p in ("train", "val")]
+        inputs += [FEATURES / f"{p}_{e}.{x}" for e in ENSEMBLES for p, x in (("features", "npz"), ("topology", "json"))]
+        manifest.update(created_utc=datetime.now(timezone.utc).isoformat(), git=git_head(),
+                        optimization_code_sha256=fitting_code_sha256(), input_sha256={str(p): digest(p) for p in inputs},
+                        noise=info, split_sizes={k: {p: len(v) for p, v in m.items()} for k, m in membership.items()},
+                        settings=dict(S_grid=S_GRID, sigmas=SIGMAS, seeds=SEEDS, ensembles=ENSEMBLES,
+                                      split_type=SPLIT_TYPE, n_clusters=3, bv_fixed=dict(bc=BC, bh=BH),
+                                      frame_averaging_mode="frame_uptake", primary_loss="hdx_uptake_sigma_MSE_loss",
+                                      regulariser="maxent_reverse_KL_logp0_loss, uniform p0", opt=OPT,
+                                      inner_step_size=INNER_STEP, n_steps=N_STEPS,
+                                      strength_mapping="maxent_scaling S_p = 2 S / sigma^2"))
+        write_json(mpath, manifest)
+        print(f"prepared {args.output_dir}: {json.dumps(manifest['split_sizes'])}")
+        return
+    if not manifest:
+        ap.error("run --phase prepare first")
+    if manifest["optimization_code_sha256"] != fitting_code_sha256():
+        changed = [k for k, v in fitting_code_sha256().items() if manifest["optimization_code_sha256"].get(k) != v]
+        print(f"WARNING: fitting code changed since prepare: {changed}", flush=True)
+    specs = build_specs(args.output_dir, ensembles=args.ensembles.split(","),
+                        sigmas=[float(s) for s in args.sigmas.split(",")], seeds=[int(s) for s in args.seeds.split(",")],
+                        splits=[int(s) for s in args.splits.split(",")],
+                        s_indices=None if not args.s_indices else {int(s) for s in args.s_indices.split(",")},
+                        n_steps=args.n_steps)
+    manifest.setdefault("fit_phases", []).append(dict(utc=datetime.now(timezone.utc).isoformat(), argv=sys.argv,
+                                                      git=git_head(), n_specs=len(specs)))
+    known = {s["run_id"]: s for s in manifest.get("specs", [])}
+    known.update({s.run_id: dict(asdict(s), run_id=s.run_id) for s in specs})
+    manifest["specs"] = sorted(known.values(), key=lambda s: s["run_id"])
+    write_json(mpath, manifest)
+    t0 = time.time()
+    execute(specs, args)
+    manifest = json.loads(mpath.read_text())
+    manifest.setdefault("fit_wall_seconds", []).append(dict(n=len(specs), seconds=time.time() - t0, jobs=args.jobs))
+    write_json(mpath, manifest)
+
+
+if __name__ == "__main__":
+    main()
