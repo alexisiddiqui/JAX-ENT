@@ -41,6 +41,9 @@ class OptimizationConfig:
     covariance_matrix_path: str | None = None
     # Exp 3 adds this; Exp 1/2 leave at default 1.0 (backward compatible)
     model_parameters_lr_scale: float = 1.0
+    # Base-optimiser (e.g. Adam) step size; learning_rate only pre-scales gradients, which Adam
+    # normalises away.  1.0 = historical behaviour.
+    inner_step_size: float = 1.0
 
     def __post_init__(self) -> None:
         if not isinstance(self.lr_adjustment, bool):

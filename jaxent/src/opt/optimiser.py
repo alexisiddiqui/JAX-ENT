@@ -75,6 +75,7 @@ class OptaxOptimizer:
     step: Callable
     model_parameters_lr_scale: float
     lr_adjustment: bool
+    inner_step_size: float
     update_all_models: bool = False
     _gradient_mask: Simulation_Parameters
     _current_lr: float
@@ -93,7 +94,18 @@ class OptaxOptimizer:
         model_parameters_lr_scale: float = 1.0,
         trainable_model_parameters: frozenset[str] | None = None,
         lr_adjustment: bool = True,
+        inner_step_size: float = 1.0,
     ):
+        """
+        Note on step sizes: ``learning_rate`` (and ``model_parameters_lr_scale``) multiply the gradients
+        before they reach the base optimiser.  Scale-invariant optimisers such as Adam normalise that
+        factor away, so under Adam the per-step parameter move is set by ``inner_step_size`` (the base
+        optimiser's own learning rate), i.e. up to ~``inner_step_size`` per frame logit per step.  The
+        default 1.0 reproduces the historical behaviour exactly.
+        """
+        if not inner_step_size > 0:
+            raise ValueError("inner_step_size must be positive")
+        self.inner_step_size = float(inner_step_size)
         self.parameter_partition_masks = parameter_partition_masks
         self.clip_value = clip_value
         self.history = OptimizationHistory()
@@ -124,22 +136,22 @@ class OptaxOptimizer:
         else:
             raise ValueError(f"Unsupported optimizer: {optimizer}")
 
-        # Unit learning rate chains. Dynamic per-step scaling is applied to gradients.
+        # Base-optimiser chains use inner_step_size (default 1.0). Dynamic per-step scaling is applied to gradients.
         frame_chain = []
         if clip_value is not None:
             frame_chain.append(optax.clip(clip_value))
-        frame_chain.append(optax.inject_hyperparams(base_optimizer_fn)(learning_rate=1.0))
+        frame_chain.append(optax.inject_hyperparams(base_optimizer_fn)(learning_rate=self.inner_step_size))
 
         model_chain = []
         if clip_value is not None:
             model_chain.append(optax.clip(clip_value))
-        model_chain.append(optax.inject_hyperparams(base_optimizer_fn)(learning_rate=1.0))
+        model_chain.append(optax.inject_hyperparams(base_optimizer_fn)(learning_rate=self.inner_step_size))
         model_chain.append(project_model_parameters())
 
         other_chain = []
         if clip_value is not None:
             other_chain.append(optax.clip(clip_value))
-        other_chain.append(optax.inject_hyperparams(base_optimizer_fn)(learning_rate=1.0))
+        other_chain.append(optax.inject_hyperparams(base_optimizer_fn)(learning_rate=self.inner_step_size))
 
         self.optimizer = optax.multi_transform(
             transforms={
@@ -184,6 +196,7 @@ class OptaxOptimizer:
             "model_parameters_lr_scale": self.model_parameters_lr_scale,
             "trainable_model_parameters": self.trainable_model_parameters,
             "lr_adjustment": self.lr_adjustment,
+            "inner_step_size": self.inner_step_size,
             "update_all_models": self.update_all_models,
             "_current_lr": self._current_lr,
             "_current_model_lr": self._current_model_lr,
@@ -205,6 +218,7 @@ class OptaxOptimizer:
         self.model_parameters_lr_scale = aux_data.get("model_parameters_lr_scale", 1.0)
         self.trainable_model_parameters = aux_data.get("trainable_model_parameters")
         self.lr_adjustment = aux_data.get("lr_adjustment", True)
+        self.inner_step_size = aux_data.get("inner_step_size", 1.0)
         self.update_all_models = aux_data.get("update_all_models", False)
         self._current_lr = aux_data.get("_current_lr", self.learning_rate)
         self._current_model_lr = aux_data.get(

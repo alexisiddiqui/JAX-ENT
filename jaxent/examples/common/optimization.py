@@ -110,6 +110,21 @@ def create_data_loaders(
 # ---------------------------------------------------------------------------
 
 
+def _data_frame_averaging_mode(forward_model, datapoints) -> str:
+    """Frame-averaging mode of the forward pass(es) selected by the datapoints' keys.
+
+    Falls back to "log_pf" when no pass for those keys defines a mode.  Several keys with different modes are
+    reported joined by "+".
+    """
+    keys = {str(dp.key) for dp in datapoints}
+    modes = sorted({
+        str(getattr(fp, "frame_averaging_mode"))
+        for key, fp in forward_model.forward.items()
+        if str(key) in keys and hasattr(fp, "frame_averaging_mode")
+    })
+    return "+".join(modes) if modes else "log_pf"
+
+
 @jit_Guard.test_isolation()
 def run_optimization(
     train_data: List[HDX_peptide],
@@ -141,6 +156,7 @@ def run_optimization(
     normalize_sparse_map_rows: bool = False,
     residue_names: Mapping | None = None,
     allow_missing_residues: bool = False,
+    inner_step_size: float = 1.0,
 ) -> None:
     """Single entry point replacing all ``run_optimise_ISO_TRI_BI_*`` variants.
 
@@ -174,6 +190,7 @@ def run_optimization(
         frame_average_impl = opt_config.frame_average_impl
         forward_model_scaling = opt_config.forward_model_scaling
         model_parameters_lr_scale = opt_config.model_parameters_lr_scale
+        inner_step_size = getattr(opt_config, "inner_step_size", 1.0)
         if opt_config.convergence_rates is not None:
             convergence = opt_config.convergence_rates
         if opt_config.covariance_matrix_path and cov_matrix is None:
@@ -286,6 +303,7 @@ def run_optimization(
             model_parameters_lr_scale=model_parameters_lr_scale,
             trainable_model_parameters=loss_config.trainable_model_parameters,
             lr_adjustment=lr_adjustment,
+            inner_step_size=inner_step_size,
         )
         opt_state = optimizer.initialise(model=sim)
 
@@ -340,13 +358,11 @@ def run_optimization(
                 "frame_regularizer_weight": _fwd_weights[1],
                 "execution_mode": execution_mode,
                 "frame_average_impl": frame_average_impl,
-                "frame_averaging_mode": next(
-                    (
-                        getattr(forward_pass, "frame_averaging_mode")
-                        for forward_pass in forward_model.forward.values()
-                        if hasattr(forward_pass, "frame_averaging_mode")
-                    ),
-                    "log_pf",
+                # Record the mode of the forward pass(es) the data actually use (keyed by the datapoint
+                # m_key); the first pass in the model dict is HDX_resPF, so reading it would always report
+                # log_pf for peptide-uptake fits.
+                "frame_averaging_mode": _data_frame_averaging_mode(
+                    forward_model, list(train_data) + list(val_data)
                 ),
                 "normalize_sparse_map_rows": normalize_sparse_map_rows,
                 "allow_missing_residues": allow_missing_residues,
@@ -356,6 +372,7 @@ def run_optimization(
                     reset_threshold_cooldown_on_oscillation
                 ),
                 "learning_rate": learning_rate,
+                "inner_step_size": inner_step_size,
                 "optimizer": optimizer_type,
                 "optimize_frame_weights": bool(getattr(loss_config, "optimize_frame_weights", True)),
                 "optimize_bv_params": bool(loss_config.optimize_bv_params),
