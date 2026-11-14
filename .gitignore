@@ -244,5 +244,10 @@ jaxent/examples/2_CrossValidation/fitting/jaxENT/_moprp_kint_sensitivity/*
 !jaxent/examples/2_CrossValidation/fitting/jaxENT/_moprp_kint_sensitivity/hdxrate_pdla_validated/
 !jaxent/examples/2_CrossValidation/fitting/jaxENT/_moprp_kint_sensitivity/hdxrate_pdla_validated/**
 
+# Version the MoPrP recipe inputs (BV shift delta and the dG-derived MaxEnt p0) exported from the
+# recovery-gulf study, so the recipe campaign does not depend on the gitignored artifacts/ tree.
+!jaxent/examples/2_CrossValidation/data/MoPrP_recipe_inputs/
+!jaxent/examples/2_CrossValidation/data/MoPrP_recipe_inputs/**
+
 
 artifacts/

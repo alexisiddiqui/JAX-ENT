@@ -20,6 +20,9 @@ relative objective gap (J(w_pipe) - J(w_ref)) / J(w_ref), J = chi2_train + KL_ar
 pipeline's saved train/val/total losses from the scored weights (checks the S <-> maxent_scaling mapping).
 
 Usage (repo root, .venv):  python jaxent/examples/2_CrossValidation/analysis/select_moprp_recipe_sidecars.py
+  --split-type sequence_cluster_stratified --campaign <dir> --output-dir <dir> scores a cluster-stratified campaign
+  (folds from <campaign>/datasplits/sequence_cluster_stratified/folds.json; no conv-check runs or published picks,
+  which exist for the block folds only).
 """
 from __future__ import annotations
 
@@ -78,7 +81,7 @@ def targets_and_mapping():
 class Scorer:
     """Campaign inputs for one ensemble; NumPy rate forward verified against the pipeline forward pass."""
 
-    def __init__(self, campaign, ens):
+    def __init__(self, campaign, ens, split_type="blocks"):
         import jax.numpy as jnp
         from jaxent.examples.common import loading
         from jaxent.examples.common.analysis.clustering import calculate_recovery_percentage
@@ -86,7 +89,7 @@ class Scorer:
         from jaxent.examples.common.optimization import create_data_loaders
         from jaxent.src.custom_types.key import m_key
         self.jnp, self._rec = jnp, calculate_recovery_percentage
-        spec = R.build_specs(campaign, ensembles=(ens,), arms=("kl_dg_p0",), splits=(0,))[0]
+        spec = R.build_specs(campaign, ensembles=(ens,), arms=("kl_dg_p0",), splits=(0,), split_type=split_type)[0]
         self.features, topology, self.model, _, _, full = R.context(spec)
         names = loading.load_sequence_residue_names(str(R.SEQUENCE))
         with contextlib.redirect_stdout(io.StringIO()):
@@ -104,10 +107,11 @@ class Scorer:
         np.testing.assert_allclose(self.y, dexp, atol=1e-6)
         self.sig_pep = R.sigma_pep(wts)
         self.sig = self.sig_pep[:, None]*np.ones((1, self.y.shape[1]))
-        self.folds = R.block_folds(self.labels)
+        self.folds = R.folds_for(campaign, split_type, self.labels)
         h = np.asarray(self.features.heavy_contacts, float)
         a = np.asarray(self.features.acceptor_contacts, float)
         k = np.asarray(self.features.k_ints, float)  # already scaled by exp(-delta)
+        self.h, self.a, self.k = h, a, k
         self.Kr = k[:, None]*np.exp(-(R.BC*h+R.BH*a))
         self.F = self.Kr.shape[1]
         self.logp0 = np.asarray(np.load(spec.p0_path)["logp0"], float)
@@ -126,6 +130,17 @@ class Scorer:
     def pred(self, w):
         kbar = self.Kr@w
         return self.M@(1-np.exp(-kbar[:, None]*self.T[None]))
+
+    def pred_general(self, w, bc=R.BC, bh=R.BH, mode="rate"):
+        """Peptide uptake for any BV parameters and averaging mode (rate | frame_uptake)."""
+        Kr = self.k[:, None]*np.exp(-(bc*self.h+bh*self.a))
+        if mode == "rate":
+            U = 1-np.exp(-(Kr@w)[:, None]*self.T[None])
+        elif mode == "frame_uptake":
+            U = 1-np.einsum("rft,f->rt", np.exp(-Kr[:, :, None]*self.T[None, None, :]), w)
+        else:
+            raise ValueError(f"unsupported averaging mode {mode}")
+        return self.M@U
 
     def chi2_grad(self, w, rows):
         kbar = self.Kr@w
@@ -158,9 +173,9 @@ class Scorer:
         r = P[rows]-self.y[rows]
         return float(0.5*np.sum(W[:, None]*r**2)/r.size)
 
-    def score(self, w, fold, arm, S=0.0, S_p=None):
+    def score(self, w, fold, arm, S=0.0, S_p=None, P=None):
         split, held, tr, va = self.folds[fold]
-        P = self.pred(w)
+        P = self.pred(w) if P is None else P
         z = (self.y-P)/self.sig
         zv = z[va]
         tn = t_n(zv.size)
@@ -176,7 +191,7 @@ class Scorer:
                    J=float(chi2_tr+kl_reg/S) if S > 0 else np.nan, rec=self.recovery(w),
                    loss_train_replay=self.sigma_loss(P, tr), loss_val_replay=self.sigma_loss(P, va),
                    **kl, **self.pops(w), **gci_triple(zv))
-        if S_p:
+        if S_p and R.is_baseline(arm):
             # slot weights [1, 1/S_p] are renormalised to sum 1 by Simulation.initialise (models/core.py:83)
             kl_pipe = kl_reg if is_dg(arm) else kl_reg_smoothed(w, self.F)
             out["total_replay"] = FMS*(S_p*out["loss_train_replay"]+kl_pipe)/(1+S_p)
@@ -253,6 +268,26 @@ def history_candidates(history):
             yield kind, thr, state, w
 
 
+def score_variant(sc, spec, arm, st, hist, rows):
+    """Averaging / online-BV arms: final + convergence + running_best states scored with each state's own BV
+    parameters and averaging mode (no NumPy reference: it solves the rate, fixed-BV objective only).
+    replay_rel_err checks the saved train/val data losses."""
+    base = dict(ensemble=spec.ensemble, arm=arm, split_idx=spec.split_idx, split=sc.folds[spec.split_idx][0],
+                heldout=sc.folds[spec.split_idx][1], S=spec.S, s_index=spec.s_index, maxent_scaling=spec.maxent_scaling,
+                n_steps=spec.n_steps, run_id=spec.run_id, final_step=int(hist.states[-1].step))
+    for kind, thr, state, w in history_candidates(hist):
+        mp = state.params.model_parameters[0]
+        bc, bh = float(np.ravel(mp.bv_bc)[0]), float(np.ravel(mp.bv_bh)[0])
+        P = sc.pred_general(w, bc, bh, st["frame_averaging_mode"])
+        r = sc.score(w, spec.split_idx, arm, spec.S, P=P)
+        saved = state.losses
+        r.update(saved_train=float(np.asarray(saved.train_losses[0])), saved_val=float(np.asarray(saved.val_losses[0])),
+                 bv_bc=bc, bv_bh=bh)
+        r["replay_rel_err"] = max(abs(r["loss_train_replay"]-r["saved_train"])/abs(r["saved_train"]),
+                                  abs(r["loss_val_replay"]-r["saved_val"])/abs(r["saved_val"]))
+        rows.append(dict(base, **r, kind=kind, step=int(state.step), threshold=thr if thr is not None else np.nan))
+
+
 def select(g):
     """selgci q3 rules on one (ensemble, arm, fold, pool) candidate table (prior included)."""
     c = g[g.ESS >= ESS_MIN]
@@ -267,6 +302,8 @@ def main():
     ap.add_argument("--campaign", type=Path, default=R.DEFAULT_OUTPUT)
     ap.add_argument("--output-dir", type=Path, default=DEFAULT_OUT)
     ap.add_argument("--ensembles", default=",".join(R.ENSEMBLES))
+    ap.add_argument("--split-type", choices=R.SPLIT_TYPES, default="blocks")
+    ap.add_argument("--arms", default=",".join(R.ARMS), help=f"available: {','.join(R.ALL_ARMS)}")
     ap.add_argument("--tables-only", action="store_true", help="re-run selection/tables/figures from saved CSVs")
     ap.add_argument("--reuse-refs", action="store_true",
                     help="load the NumPy reference optima from a previous run's numpy_ref_weights.npz (float32)")
@@ -277,25 +314,26 @@ def main():
         manifest = json.loads((args.campaign/"manifest.json").read_text())
         rd = lambda n: pd.read_csv(out/n) if (out/n).stat().st_size > 1 else pd.DataFrame()
         finish(out, rd("candidates.csv"), rd("numpy_reference_sweep.csv"), rd("parity_final_vs_numpy_ref.csv"),
-               rd("conv_check_20000.csv"), rd("timing.csv"), manifest, time.time())
+               rd("conv_check_20000.csv"), rd("timing.csv"), manifest, time.time(), args.split_type)
         return
     from jaxent.src.utils.hdf import load_optimization_history_from_file
     manifest = json.loads((args.campaign/"manifest.json").read_text())
-    grid = {arm: [float(s) for s in R.S_GRID[arm]] for arm in R.ARMS}
+    arms = args.arms.split(",")
+    grid = {arm: [float(s) for s in R.S_GRID[arm]] for arm in R.ALL_ARMS}
     t_start = time.time()
     rows, refrows, parity, timing, conv = [], [], [], [], []
     WREF = {}
     for ens in args.ensembles.split(","):
-        sc = Scorer(args.campaign, ens)
+        sc = Scorer(args.campaign, ens, args.split_type)
         t0 = time.time()
-        base_arms = sorted({objective_arm(a) for a in R.ARMS})
+        base_arms = sorted({objective_arm(a) for a in arms if R.is_baseline(a)})
         if args.reuse_refs:
             old = np.load(out/"numpy_ref_weights.npz")
             oldcsv = pd.read_csv(out/"numpy_reference_sweep.csv")
             oldcsv = oldcsv[(oldcsv.ensemble == ens) & (oldcsv.kind == "numpy_ref")].set_index(["arm", "split_idx", "s_index"])
             refs = {}
             for a in base_arms:
-                for k in range(6):
+                for k in range(len(sc.folds)):
                     for i in range(len(grid[a])):
                         w = np.asarray(old[f"{ens}|{a}|{k}|{i}"], float)
                         o = oldcsv.loc[(a, k, i)]
@@ -304,18 +342,21 @@ def main():
         else:
             refs = reference_sweeps(sc, base_arms, grid)
         print(f"[{ens}] NumPy reference sweeps ({len(refs)} optima) in {time.time()-t0:.0f}s", flush=True)
-        specs = R.build_specs(args.campaign, ensembles=(ens,))
-        conv_specs = R.build_specs(args.campaign, ensembles=(ens,), splits=(0,), n_steps=R.CONV_CHECK_STEPS,
-                                   s_subset=R.conv_check_subset())
+        specs = R.build_specs(args.campaign, ensembles=(ens,), arms=arms, split_type=args.split_type)
+        conv_specs = (R.build_specs(args.campaign, ensembles=(ens,), splits=(0,), n_steps=R.CONV_CHECK_STEPS,
+                                    s_subset=R.conv_check_subset()) if args.split_type == "blocks" else [])
         fpgap = 0.0
-        for arm in R.ARMS:
+        for arm in arms:
+            st = R.arm_settings(arm)
+            baseline = R.is_baseline(arm)
             prior = sc.p0 if is_dg(arm) else np.full(sc.F, 1/sc.F)
-            for k in range(6):
+            for k in range(len(sc.folds)):
                 base = dict(ensemble=ens, arm=arm, split_idx=k, split=sc.folds[k][0], heldout=sc.folds[k][1])
-                r = sc.score(prior, k, arm)
-                rows.append(dict(base, **r, S=0.0, s_index=-1, kind="prior", step=0, threshold=np.nan, run_id="prior"))
+                r = sc.score(prior, k, arm, P=sc.pred_general(prior, mode=st["frame_averaging_mode"]))
+                rows.append(dict(base, **r, S=0.0, s_index=-1, kind="prior", step=0, threshold=np.nan, run_id="prior",
+                                 bv_bc=R.BC, bv_bh=R.BH))
                 refrows.append(dict(base, **r, S=0.0, s_index=-1, kind="prior"))
-                for i, S in enumerate(grid[arm]):
+                for i, S in enumerate(grid[arm] if baseline else ()):
                     w_ref, info = refs[(objective_arm(arm), k, i)]
                     rr = sc.score(w_ref, k, arm, S)
                     refrows.append(dict(base, **rr, **info, S=S, s_index=i, kind="numpy_ref"))
@@ -329,6 +370,9 @@ def main():
                                    fit_seconds=cfg["moprp_recipe"]["fit_seconds"],
                                    wall_time_seconds=cfg["runtime"]["wall_time_seconds"]))
                 hist = load_optimization_history_from_file(str(spec.history_path))
+                if not baseline:
+                    score_variant(sc, spec, arm, st, hist, rows)
+                    continue
                 w_ref = refs[(objective_arm(arm), spec.split_idx, spec.s_index)][0]
                 base = dict(ensemble=ens, arm=arm, split_idx=spec.split_idx, split=sc.folds[spec.split_idx][0],
                             heldout=sc.folds[spec.split_idx][1], S=spec.S, s_index=spec.s_index,
@@ -365,10 +409,11 @@ def main():
     pd.DataFrame(conv).to_csv(out/"conv_check_20000.csv", index=False)
     pd.DataFrame(timing).to_csv(out/"timing.csv", index=False)
     np.savez_compressed(out/"numpy_ref_weights.npz", **WREF)
-    finish(out, cand, refs_df, pd.DataFrame(parity), pd.DataFrame(conv), pd.DataFrame(timing), manifest, t_start)
+    finish(out, cand, refs_df, pd.DataFrame(parity), pd.DataFrame(conv), pd.DataFrame(timing), manifest, t_start,
+           args.split_type)
 
 
-def finish(out, cand, refs_df, parity, conv, timing, manifest, t_start):
+def finish(out, cand, refs_df, parity, conv, timing, manifest, t_start, split_type="blocks"):
     # ------------------------------------------------------------------ selection
     pools = {"main": lambda g: g.kind.isin(["prior", "final", "convergence"]),
              "final": lambda g: g.kind.isin(["prior", "final"]),
@@ -387,7 +432,10 @@ def finish(out, cand, refs_df, parity, conv, timing, manifest, t_start):
             sel.append(dict(gr.loc[i].to_dict(), pool="numpy_ref", rule=rule, min_flags=mf, n_minflag=nmf, n_cand=nc))
         gp = g[g.kind == "prior"].iloc[0].to_dict()
         sel.append(dict(gp, pool="prior", rule="prior"))
-    pub = pd.read_csv(R.STUDY/"selgci"/"q3_selected.csv")
+    published = R.STUDY/"selgci"/"q3_selected.csv"
+    pub = pd.read_csv(published) if (split_type == "blocks" and published.exists()
+                                     and "kl_dg_p0" in set(cand.arm)) else pd.DataFrame(
+        columns=["system", "sigma", "rule", "ensemble"])
     pub = pub[(pub.system == "MoPrP") & (pub.sigma == "floor")]
     rmap = {"D_flags_then_F": "D", "C_minchi2": "C"}
     for _, r in pub[pub.rule.isin(list(rmap)) & pub.ensemble.isin(cand.ensemble.unique())].iterrows():
@@ -404,7 +452,7 @@ def finish(out, cand, refs_df, parity, conv, timing, manifest, t_start):
                  n_rec_ge95=("rec", lambda x: int((x >= 95).sum())), n_ESS_gt50=("ESS", lambda x: int((x > .5).sum())))
             .reset_index())
     summ.to_csv(out/"summary.csv", index=False)
-    write_tables(out, cand, refs_df, parity, conv, sel, summ, timing, manifest, time.time()-t_start)
+    write_tables(out, cand, refs_df, parity, conv, sel, summ, timing, manifest, time.time()-t_start, split_type)
     make_figures(out, cand, refs_df, sel)
     print(f"analysis wall {time.time()-t_start:.0f}s -> {out}", flush=True)
 
@@ -413,9 +461,10 @@ def fmt(x, f=".1f"):
     return "–" if x is None or (isinstance(x, float) and not np.isfinite(x)) else format(x, f)
 
 
-def write_tables(out, cand, refs, par, conv, sel, summ, timing, manifest, wall):
+def write_tables(out, cand, refs, par, conv, sel, summ, timing, manifest, wall, split_type="blocks"):
     L = []
-    L += ["## Mean ± SD recovery over the 6 block folds", "",
+    nf = len(sel.split_idx.dropna().unique())
+    L += [f"## Mean ± SD recovery over the {nf} {split_type} folds", "",
           "| ensemble | arm | pool | rule | recovery % (min) | ESS % | S median | held-out chi2/cell | flags | rec ≥ 95 | ESS > 50 % |",
           "|---|---|---|---|---|---|---|---|---|---|---|"]
     order = ["prior", "main", "final", "converged", "running_best", "numpy_ref", "published_clamped"]
@@ -488,10 +537,11 @@ def make_figures(out, cand, refs, sel):
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
     for ens in cand.ensemble.unique():
-        fig, ax = plt.subplots(2, len(R.ARMS), figsize=(6.5*len(R.ARMS), 8), sharex=True)
-        for j, arm in enumerate(R.ARMS):
-            for k in range(6):
-                col = plt.cm.tab10(k)
+        arms = [a for a in R.ALL_ARMS if a in set(cand.arm)]
+        fig, ax = plt.subplots(2, len(arms), figsize=(6.5*len(arms), 8), sharex=True, squeeze=False)
+        for j, arm in enumerate(arms):
+            for k in sorted(cand.split_idx.unique()):
+                col = plt.cm.tab10(int(k))
                 f = cand[(cand.ensemble == ens) & (cand.arm == arm) & (cand.split_idx == k) & (cand.kind == "final")].sort_values("S")
                 r = refs[(refs.ensemble == ens) & (refs.arm == arm) & (refs.split_idx == k) & (refs.kind == "numpy_ref")].sort_values("S")
                 for i, m in enumerate(("rec", "ESS")):

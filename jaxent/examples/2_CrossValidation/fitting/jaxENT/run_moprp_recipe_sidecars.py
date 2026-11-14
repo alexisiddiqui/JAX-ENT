@@ -23,19 +23,28 @@ Recipe inputs (prepare phase, frozen in <output>/):
   * data: all 14 peptides x 15 timepoints (moprp.dexp), peptide_trim 2, fragment_index = dexp column order.
   * sigma: per-peptide pooled sigma_p = max(sqrt(mean_t (1/weights)^2), 0.0586) (selgci q0 MoPrP floor=True);
     precision diag(1/sigma_p^2) over the 14 fragments.
-  * folds: the study's three contiguous 2-fold block splits (q0_common.moprp_splits, 6 folds):
-    cut45|60, cut31|32, cut75|75; train on one block, validate on the other.
-  * p0 (arm kl_dg_p0): dg T2 'A|S11|exact' MaxEnt reference, log space (q0_common.moprp_p0), saved as npz.
+  * folds (--split-type):
+      blocks (default): the study's three contiguous 2-fold block splits (q0_common.moprp_splits, 6 folds):
+        cut45|60, cut31|32, cut75|75; train on one block, validate on the other.
+      sequence_cluster_stratified: DataSplitter.sequence_cluster_stratified_split, k = 3 sequence clusters,
+        peptide_disjoint=True (each peptide in exactly one set; overlapping train/val peptides may share residues,
+        as in the block folds), min_split_size 4; seeds 42*k drawn until 3 DISTINCT train sets (with 14 peptides
+        every cluster has 2 strata, so seeds often repeat a partition or give its mirror; mirrors are kept).
+        Written to datasplits/sequence_cluster_stratified/{split_00k, folds.json} at prepare.
+  * delta and p0 (arm kl_dg_p0*): read from the TRACKED data/MoPrP_recipe_inputs/ (logp0_<ens>.txt,
+    recipe_inputs.json), exported once from the study (--phase export-inputs: dg T2 'A|S11|exact' MaxEnt
+    reference via q0_common.moprp_p0, delta from pop/p1_models.json).  When the study artifacts are present,
+    prepare cross-checks the tracked inputs against them; otherwise it runs from the tracked inputs alone.
 
 Arms (frame regulariser slot):
   * maxent_uniform: the pipeline's standard maxent_convexKL_loss = KL(p0 || w) with p0 = uniform (the initial
     weights), start uniform.
   * kl_dg_p0: KL(w || p0) with the dG-derived p0 via run_optimization(frame_regularizer=(name,
     common.losses.maxent_reverse_KL_logp0_loss, log_p0, 1/S_p)), start at p0 (initial_frame_weights=p0).
-  * kl_dg_p0_adam0.1 (DIAGNOSTIC, added after the first pass): identical to kl_dg_p0 except that the inner Adam
-    step is 0.1 instead of the hard-coded learning_rate=1.0 of OptaxOptimizer (jaxent/src/opt/optimiser.py:131;
-    the configured learning rate only pre-scales the gradient, to which Adam is invariant).  Emulated without
-    touching jaxent/src by wrapping optax.adam inside the worker process (see _scale_inner_adam).
+  * kl_dg_p0_adam0.1 (the recipe arm): identical to kl_dg_p0 except that the inner Adam step is 0.1
+    (OptimizationConfig.inner_step_size; the configured learning rate only pre-scales the gradient, to which Adam
+    is invariant).  Until 2026-11-14 this was emulated by wrapping optax.adam in the worker process; the option
+    gives the same update (lr 0.1 inside the base optimiser).
 
 Strength mapping (derivation in _parity_20261106/REPORT.md): the pipeline minimises
   1000 * [ L_sigma(w) + KL/S_p ],  L_sigma = 1/2 * H * chi2_train(w),  H = n_train / sum_train 1/sigma_p^2,
@@ -48,6 +57,10 @@ Usage (repo root, .venv):
   python jaxent/examples/2_CrossValidation/fitting/jaxENT/run_moprp_recipe_sidecars.py --phase prepare
   python .../run_moprp_recipe_sidecars.py --phase fit --jobs 4
   python .../run_moprp_recipe_sidecars.py --phase fit --conv-check --jobs 4     # 20000-step subset
+  python .../run_moprp_recipe_sidecars.py --phase prepare --output-dir <dir>      # then, cluster-stratified:
+  python .../run_moprp_recipe_sidecars.py --phase fit --output-dir <dir> --split-type sequence_cluster_stratified \
+      --arms kl_dg_p0_adam0.1 --jobs 10
+  python .../run_moprp_recipe_sidecars.py --phase export-inputs     # refresh tracked p0/delta (needs artifacts/)
 Selection/analysis: jaxent/examples/2_CrossValidation/analysis/select_moprp_recipe_sidecars.py
 """
 from __future__ import annotations
@@ -81,14 +94,28 @@ TEMPLATE = (HERE/"_moprp_policy_sidecars_rate_fresh_20261023/sequence_cluster/"
 DEFAULT_OUTPUT = HERE/"_moprp_recipe_sidecars_20261106"
 ENSEMBLES = ("AF2_MSAss", "AF2_filtered")
 ARMS = ("maxent_uniform", "kl_dg_p0", "kl_dg_p0_adam0.1")
-ADAM_DIAGNOSTIC_SCALE = 0.1
+ARM_INNER_STEP = {"kl_dg_p0_adam0.1": 0.1}   # OptimizationConfig.inner_step_size per arm (default 1.0)
+# Averaging / online-BV variants of the recipe arm (2026-11-14), named <recipe>_<tag>:
+#   frameuptake   frame_averaging_mode="frame_uptake" (BV fixed)
+#   bvfree        bv_bc, bv_bh trainable, no penalty
+#   bvL1_<l>, bvL2_<l>  bv_bc, bv_bh trainable with model_params_L1/L2_loss centred on 0.35 / 2.0, slot weight l
+# delta (k_int scaling) is kept in every variant.
+RECIPE_ARM = "kl_dg_p0_adam0.1"
+BV_LAMBDAS = (0.001, 0.01, 0.1, 1.0)   # data loss ~0.01: lambda 1 already pins BV (smoke test)
+EXTRA_ARMS = (f"{RECIPE_ARM}_frameuptake", f"{RECIPE_ARM}_bvfree",
+              *(f"{RECIPE_ARM}_bv{fn}_{lam:g}" for fn in ("L1", "L2") for lam in BV_LAMBDAS))
+ALL_ARMS = ARMS + EXTRA_ARMS
+RECIPE_INPUTS = EXPERIMENT/"data"/"MoPrP_recipe_inputs"   # tracked delta + dG p0 (exported from STUDY)
+SPLIT_TYPES = ("blocks", "sequence_cluster_stratified")
+N_CLUSTERS = 3
+N_STRAT_FOLDS = 3
+MIN_SPLIT_SIZE = 4
 BC, BH = 0.35, 2.0
 PEPTIDE_TRIM = 2
 SIGMA_FLOOR = 0.0586
-SPLIT_TYPE = "blocks"
 # study scale S grid (chi2/cell + KL/S): the selgci q1 grid logspace(-3.5, 0.5, 33) for both arms (S = 0 is the
 # prior itself and is scored without a fit).  maxent_uniform's KL(u||w) lets ESS fall faster (~1 % at S = 1).
-S_GRID = {arm: tuple(float(x) for x in np.logspace(-3.5, 0.5, 33)) for arm in ARMS}
+S_GRID = {arm: tuple(float(x) for x in np.logspace(-3.5, 0.5, 33)) for arm in ALL_ARMS}
 CONV_CHECK_STEPS = 20000
 
 
@@ -104,6 +131,51 @@ def block_folds(labels):
         out.append((name, la, b, a))
         out.append((name, lb, a, b))
     return out
+
+
+def folds_for(output_dir, split_type, labels=None):
+    """(split, held-out label, train rows, val rows) per fold; rows index the dexp peptides."""
+    if split_type == "blocks":
+        return block_folds(labels if labels is not None else source_data()[3])
+    if split_type not in SPLIT_TYPES:
+        raise ValueError(f"unknown split type {split_type}")
+    rec = json.loads((Path(output_dir)/"datasplits"/split_type/"folds.json").read_text())
+    return [(f["split"], f["heldout"], f["train_rows"], f["val_rows"]) for f in rec]
+
+
+def load_recipe_inputs():
+    """Tracked delta / dG p0: ({ens: delta}, {ens: logp0}, recipe_inputs.json)."""
+    meta = json.loads((RECIPE_INPUTS/"recipe_inputs.json").read_text())
+    delta = {e: float(meta["ensembles"][e]["delta"]) for e in ENSEMBLES}
+    logp0 = {e: np.loadtxt(RECIPE_INPUTS/f"logp0_{e}.txt", dtype=float) for e in ENSEMBLES}
+    return delta, logp0, meta
+
+
+def arm_settings(arm):
+    """Fitting settings encoded by an arm name (see EXTRA_ARMS)."""
+    out = dict(frame_averaging_mode="rate", inner_step_size=ARM_INNER_STEP.get(arm, 1.0), bv_trainable=False,
+               bv_reg=None, bv_lambda=0.0)
+    if arm.startswith(RECIPE_ARM+"_"):
+        tag = arm[len(RECIPE_ARM)+1:]
+        out["inner_step_size"] = ARM_INNER_STEP[RECIPE_ARM]
+        if tag == "frameuptake":
+            out["frame_averaging_mode"] = "frame_uptake"
+        elif tag == "bvfree":
+            out["bv_trainable"] = True
+        elif tag.startswith("bvL"):
+            fn, lam = tag[2:].split("_")
+            out.update(bv_trainable=True, bv_reg=fn, bv_lambda=float(lam))
+        else:
+            raise ValueError(f"unknown arm {arm}")
+    elif arm not in ARMS:
+        raise ValueError(f"unknown arm {arm}")
+    return out
+
+
+def is_baseline(arm):
+    """Rate averaging with BV fixed (the objective the NumPy reference solver reproduces)."""
+    st = arm_settings(arm)
+    return st["frame_averaging_mode"] == "rate" and not st["bv_trainable"]
 
 
 def digest(path):
@@ -168,11 +240,12 @@ class RunSpec:
     output_dir: str
     frame_averaging_mode: str = "rate"
     normalize_sparse_map_rows: bool = True
+    split_type: str = "blocks"
 
     @property
     def run_id(self):
         tag = "" if self.n_steps == 5000 else f"_n{self.n_steps}"
-        return (f"MoPrP_rate_{self.ensemble}_sigMSE_{self.arm}_{SPLIT_TYPE}_split{self.split_idx:03d}"
+        return (f"MoPrP_{self.frame_averaging_mode}_{self.ensemble}_sigMSE_{self.arm}_{self.split_type}_split{self.split_idx:03d}"
                 f"_S{self.s_index:02d}_{self.S:.4g}{tag}")
 
     @property
@@ -204,10 +277,12 @@ class RunSpec:
         return Path(self.output_dir)/"p0"/f"logp0_{self.ensemble}.npz"
 
 
-def build_specs(output_dir, ensembles=ENSEMBLES, arms=ARMS, splits=range(6), n_steps=5000, s_subset=None):
+def build_specs(output_dir, ensembles=ENSEMBLES, arms=ARMS, splits=None, n_steps=5000, s_subset=None,
+                split_type="blocks"):
     dexp, wts, segs, labels, _ = source_data()
     sig = sigma_pep(wts)
-    folds = block_folds(labels)
+    folds = folds_for(output_dir, split_type, labels)
+    splits = range(len(folds)) if splits is None else splits
     specs = []
     for ens in ensembles:
         for arm in arms:
@@ -218,13 +293,89 @@ def build_specs(output_dir, ensembles=ENSEMBLES, arms=ARMS, splits=range(6), n_s
                         continue
                     specs.append(RunSpec(ensemble=ens, arm=arm, split_idx=k, s_index=i, S=S,
                                          maxent_scaling=float(strength_for(S, tr, sig)), n_steps=n_steps,
-                                         output_dir=str(output_dir)))
+                                         output_dir=str(output_dir), split_type=split_type,
+                                         frame_averaging_mode=arm_settings(arm)["frame_averaging_mode"]))
     if len({s.run_id for s in specs}) != len(specs):
         raise ValueError("duplicate run ids")
     return specs
 
 
 # ============================================================================ prepare
+def study_module():
+    """The study's selgci q0_common (read-only), or None when artifacts/ is absent."""
+    if not (STUDY/"selgci"/"q0_common.py").exists():
+        return None
+    sys.path.insert(0, str(STUDY/"selgci"))
+    import q0_common as Q
+    return Q
+
+
+def export_inputs():
+    """Write the tracked recipe inputs (delta, dG p0 and its reference scores) from the study artifacts."""
+    Q = study_module()
+    if Q is None:
+        raise SystemExit(f"study artifacts not found under {STUDY}")
+    models = json.loads((STUDY/"pop"/"p1_models.json").read_text())
+    sources = [STUDY/"pop"/"p1_models.json", STUDY/"dg"/"d2_indicators.npz", STUDY/"selgci"/"q0_common.py"]
+    meta = dict(description="MoPrP recipe inputs: BV shift delta (k_int * exp(-delta)) and the dG-derived MaxEnt "
+                            "reference p0 (log space) per ensemble, exported from the recovery-gulf study.",
+                delta_source="pop/p1_models.json '<ens>|shift_clamp0|matched' delta",
+                p0_source="selgci/q0_common.moprp_p0(ens): dg T2 'A|S11|exact' MaxEnt reference",
+                study_dir=str(STUDY.relative_to(REPO)), study_sha256={str(p.relative_to(STUDY)): digest(p) for p in sources},
+                exported_utc=datetime.now(timezone.utc).isoformat(), ensembles={})
+    RECIPE_INPUTS.mkdir(parents=True, exist_ok=True)
+    for ens in ENSEMBLES:
+        logp0, info = Q.moprp_p0(ens)
+        logp0 = np.asarray(logp0, float)
+        m = Q.MoPrP(ens, floor=True)
+        path = RECIPE_INPUTS/f"logp0_{ens}.txt"
+        if path.exists() and not np.array_equal(np.loadtxt(path, dtype=float), logp0):
+            raise SystemExit(f"{path} exists with different values; not overwriting")
+        np.savetxt(path, logp0, fmt="%.17g", header=f"log p0 per frame, {ens} ({len(logp0)} frames); {meta['p0_source']}")
+        meta["ensembles"][ens] = dict(delta=float(models[f"{ens}|shift_clamp0|matched"]["delta"]), n_frames=len(logp0),
+                                      p0_recovery=float(m.recovery(np.exp(logp0))), p0_ESS=float(Q.ess(np.exp(logp0))),
+                                      uniform_recovery=float(m.recovery(np.full(m.nF, 1/m.nF))),
+                                      p0_constraints=info["constraints"], p0_dropped=info["dropped"],
+                                      p0_n_zero=int(np.sum(np.exp(logp0) == 0)))
+    write_json(RECIPE_INPUTS/"recipe_inputs.json", meta)
+    print(f"[export-inputs] wrote {RECIPE_INPUTS}", flush=True)
+
+
+def stratified_folds(data, labels, sig):
+    """Peptide-disjoint sequence-cluster stratified folds: seeds 42*k until N_STRAT_FOLDS distinct train sets."""
+    from jaxent.examples.common import loading
+    from jaxent.src.data.loader import ExpD_Dataloader
+    from jaxent.src.data.splitting.split import DataSplitter
+    tops = {}
+    with contextlib.redirect_stdout(io.StringIO()):
+        for ens in ENSEMBLES:
+            tops[ens] = sorted(str(t) for t in loading.load_features_and_topology(str(FEATURES_SRC), ens)[1])
+        _, topology = loading.load_features_and_topology(str(FEATURES_SRC), ENSEMBLES[0])
+    if tops[ENSEMBLES[0]] != tops[ENSEMBLES[1]]:
+        raise ValueError("ensembles have different feature topologies")
+    folds, seen = [], set()
+    for k in range(50):
+        sp = DataSplitter(train_size=0.5, dataset=ExpD_Dataloader(data=data), common_residues=set(topology),
+                          peptide_trim=PEPTIDE_TRIM, centrality=False, check_trim=True, random_seed=42*k,
+                          min_split_size=MIN_SPLIT_SIZE)
+        with contextlib.redirect_stdout(io.StringIO()):
+            tr, va = sp.sequence_cluster_stratified_split(n_clusters=N_CLUSTERS, peptide_disjoint=True)
+        tr = sorted(int(d.top.fragment_index) for d in tr)
+        va = sorted(int(d.top.fragment_index) for d in va)
+        if sorted(tr+va) != list(range(len(data))):
+            raise ValueError("stratified split is not a partition of the peptides")
+        if tuple(tr) in seen:
+            continue
+        seen.add(tuple(tr))
+        folds.append(dict(split=f"seqclu{N_CLUSTERS}_seed{sp.random_seed}", heldout="val: "+",".join(labels[i] for i in va),
+                          seed_requested=42*k, seed_used=sp.random_seed, train_rows=tr, val_rows=va,
+                          train=[labels[i] for i in tr], val=[labels[i] for i in va],
+                          H=float(len(tr)/np.sum(1/sig[tr]**2)), cluster_strata=sp.last_cluster_strata))
+        if len(folds) == N_STRAT_FOLDS:
+            return folds
+    raise ValueError(f"only {len(folds)} distinct stratified folds in 50 seeds")
+
+
 def prepare(out):
     import dataclasses
     import jaxent.src.interfaces.topology as pt
@@ -235,7 +386,8 @@ def prepare(out):
     dexp, wts, segs, labels, times = source_data()
     sig = sigma_pep(wts)
     folds = block_folds(labels)
-    # --- datasplits (full + 6 block folds), fragment_index = dexp column
+    delta, logp0s, meta = load_recipe_inputs()
+    # --- datasplits (full + 6 block folds + stratified folds), fragment_index = dexp column
     ds = out/"datasplits"
     data = []
     for i, (s, e) in enumerate(segs):
@@ -248,47 +400,61 @@ def prepare(out):
                                                                   csv_path=str(stem)+"_dfrac.csv")
     ds.mkdir(parents=True, exist_ok=True)
     save(data, ds/"full_dataset")
-    for k, (split, held, tr, va) in enumerate(folds):
-        sd = ds/SPLIT_TYPE/f"split_{k:03d}"
-        sd.mkdir(parents=True, exist_ok=True)
-        save([data[i] for i in tr], sd/"train")
-        save([data[i] for i in va], sd/"val")
+    strat = stratified_folds(data, labels, sig)
+    layouts = {"blocks": folds, "sequence_cluster_stratified": [(f["split"], f["heldout"], f["train_rows"], f["val_rows"])
+                                                                for f in strat]}
+    for split_type, fl in layouts.items():
+        for k, (split, held, tr, va) in enumerate(fl):
+            sd = ds/split_type/f"split_{k:03d}"
+            sd.mkdir(parents=True, exist_ok=True)
+            save([data[i] for i in tr], sd/"train")
+            save([data[i] for i in va], sd/"val")
     np.savez(ds/"precision_sigma_floor.npz", precision=np.diag(1.0/sig**2))
     write_json(ds/"folds.json", [dict(split_idx=k, split=s, heldout=h, train=[labels[i] for i in tr],
                                       val=[labels[i] for i in va], train_rows=tr, val_rows=va,
                                       H=float(len(tr)/np.sum(1/sig[tr]**2)))
                                  for k, (s, h, tr, va) in enumerate(folds)])
-    # --- study cross-checks (read-only import of the selgci q0 code)
-    sys.path.insert(0, str(STUDY/"selgci"))
-    import q0_common as Q
-    if [(a, b, list(c), list(d)) for a, b, c, d in Q.moprp_splits()] != [(a, b, list(c), list(d)) for a, b, c, d in folds]:
-        raise ValueError("block folds differ from q0_common.moprp_splits")
-    np.testing.assert_allclose(dexp, Q.D.DEXP, atol=0)
-    np.testing.assert_allclose(times, Q.D.TIMES, rtol=1e-12)
-    models = json.loads((STUDY/"pop"/"p1_models.json").read_text())
+    write_json(ds/"sequence_cluster_stratified"/"folds.json", [dict(f, split_idx=k) for k, f in enumerate(strat)])
+    for k, f in enumerate(strat):
+        print(f"[prepare] stratified fold {k} (seed {f['seed_used']}): train {f['train']} | val {f['val']}", flush=True)
+    # --- study cross-checks (read-only import of the selgci q0 code), when the artifacts are present
+    Q = study_module()
+    if Q is None:
+        print(f"[prepare] study artifacts absent ({STUDY}); using the tracked inputs without cross-checks", flush=True)
+    else:
+        if [(a, b, list(c), list(d)) for a, b, c, d in Q.moprp_splits()] != [(a, b, list(c), list(d)) for a, b, c, d in folds]:
+            raise ValueError("block folds differ from q0_common.moprp_splits")
+        np.testing.assert_allclose(dexp, Q.D.DEXP, atol=0)
+        np.testing.assert_allclose(times, Q.D.TIMES, rtol=1e-12)
+        models = json.loads((STUDY/"pop"/"p1_models.json").read_text())
+        for ens in ENSEMBLES:
+            np.testing.assert_allclose(sig, Q.MoPrP(ens, floor=True).sig_pep, atol=0)
+            if delta[ens] != float(models[f"{ens}|shift_clamp0|matched"]["delta"]):
+                raise ValueError(f"tracked delta for {ens} differs from the study")
+            if not np.array_equal(logp0s[ens], np.asarray(Q.moprp_p0(ens)[0], float)):
+                raise ValueError(f"tracked log p0 for {ens} differs from the study")
+        print("[prepare] tracked delta / p0 match the study artifacts", flush=True)
     infos = {}
     fdir = out/"features"
     fdir.mkdir(parents=True, exist_ok=True)
     (out/"p0").mkdir(parents=True, exist_ok=True)
     for ens in ENSEMBLES:
-        delta = float(models[f"{ens}|shift_clamp0|matched"]["delta"])
-        m = Q.MoPrP(ens, floor=True)
-        np.testing.assert_allclose(sig, m.sig_pep, atol=0)
         feat = BV_input_features.load(str(FEATURES_SRC/f"features_{ens}.npz"))
         k = np.asarray(feat.k_ints, float)
-        scaled = dataclasses.replace(feat, k_ints=np.asarray(k*np.exp(-delta), dtype=np.asarray(feat.k_ints).dtype))
+        scaled = dataclasses.replace(feat, k_ints=np.asarray(k*np.exp(-delta[ens]), dtype=np.asarray(feat.k_ints).dtype))
         scaled.save(str(fdir/f"features_{ens}.npz"))
         (fdir/f"topology_{ens}.json").write_bytes((FEATURES_SRC/f"topology_{ens}.json").read_bytes())
-        logp0, info = Q.moprp_p0(ens)
+        logp0 = logp0s[ens]
+        if len(logp0) != np.asarray(feat.heavy_contacts).shape[-1]:
+            raise ValueError(f"{ens}: p0 has {len(logp0)} frames, features {np.asarray(feat.heavy_contacts).shape[-1]}")
         np.savez(out/"p0"/f"logp0_{ens}.npz", logp0=logp0, p0=np.exp(logp0))
         h = np.asarray(feat.heavy_contacts, float); a = np.asarray(feat.acceptor_contacts, float)
         L0 = BC*h+BH*a
-        infos[ens] = dict(delta=delta, frac_cells_clamped_in_study=float(np.mean(L0+delta < 0)),
-                          p0_recovery=float(m.recovery(np.exp(logp0))), p0_ESS=float(Q.ess(np.exp(logp0))),
-                          uniform_recovery=float(m.recovery(np.full(m.nF, 1/m.nF))),
-                          p0_constraints=info["constraints"], p0_dropped=info["dropped"],
-                          p0_n_zero=int(np.sum(np.exp(logp0) == 0)))
-        print(f"[prepare] {ens}: delta {delta:.4f}, clamped cells in study {infos[ens]['frac_cells_clamped_in_study']:.3f}, "
+        ref = meta["ensembles"][ens]
+        infos[ens] = dict(delta=delta[ens], frac_cells_clamped_in_study=float(np.mean(L0+delta[ens] < 0)),
+                          **{key: ref[key] for key in ("p0_recovery", "p0_ESS", "uniform_recovery", "p0_constraints",
+                                                       "p0_dropped", "p0_n_zero")})
+        print(f"[prepare] {ens}: delta {delta[ens]:.4f}, clamped cells in study {infos[ens]['frac_cells_clamped_in_study']:.3f}, "
               f"p0 rec {infos[ens]['p0_recovery']:.1f} ESS {infos[ens]['p0_ESS']:.2f}, uniform rec "
               f"{infos[ens]['uniform_recovery']:.1f}", flush=True)
     # --- sparse-map proline check on the copied features
@@ -307,13 +473,13 @@ def prepare(out):
 
 
 # ============================================================================ fit
-def configured_model():
+def configured_model(frame_averaging_mode="rate"):
     from jaxent.examples.common import loading
     from jaxent.examples.common.uptake_models import build_uptake_model
     from jaxent.src.custom_types.key import m_key
     times = loading.load_hdx_timepoints_minutes(DATA/"moprp.times")
     model = build_uptake_model("standard", times, kint_unit="min^-1")
-    model.forward[m_key("HDX_peptide")].frame_averaging_mode = "rate"
+    model.forward[m_key("HDX_peptide")].frame_averaging_mode = frame_averaging_mode
     p = model.params
     if not (np.isclose(np.asarray(p.bv_bc).item(), BC) and np.isclose(np.asarray(p.bv_bh).item(), BH)):
         raise ValueError("BV defaults are not 0.35 / 2.0")
@@ -324,22 +490,12 @@ def context(spec):
     from jaxent.examples.common import loading
     with contextlib.redirect_stdout(io.StringIO()):
         features, topology = loading.load_features_and_topology(str(spec.features_dir), spec.ensemble)
-        train, val, full, _ = loading.load_experimental_data("", str(spec.datasplit_dir), SPLIT_TYPE, spec.split_idx)
-    model = configured_model()
+        train, val, full, _ = loading.load_experimental_data("", str(spec.datasplit_dir), spec.split_type,
+                                                             spec.split_idx)
+    model = configured_model(spec.frame_averaging_mode)
     for d in (train, val, full):
         loading.validate_hdx_timepoint_count(d, np.asarray(model.params.timepoints), label=spec.ensemble)
     return features, topology, model, train, val, full
-
-
-def _scale_inner_adam(scale):
-    """Process-local: make optax.adam(learning_rate) use learning_rate*scale (emulates a configurable inner
-    Adam step in OptaxOptimizer, whose chains call inject_hyperparams(optax.adam)(learning_rate=1.0))."""
-    import optax
-    base = optax.adam
-
-    def adam(learning_rate, b1=0.9, b2=0.999, eps=1e-8, eps_root=0.0, mu_dtype=None, nesterov=False):
-        return base(learning_rate*scale, b1=b1, b2=b2, eps=eps, eps_root=eps_root, mu_dtype=mu_dtype, nesterov=nesterov)
-    optax.adam = adam
 
 
 def run_fit(spec):
@@ -350,16 +506,23 @@ def run_fit(spec):
     from jaxent.examples.common.optimization import create_data_loaders, run_optimization
     from jaxent.src.custom_types.key import m_key
     features, topology, model, train, val, _ = context(spec)
+    settings = arm_settings(spec.arm)
+    if settings["frame_averaging_mode"] != spec.frame_averaging_mode:
+        raise ValueError(f"{spec.run_id}: spec averaging mode does not match arm {spec.arm}")
     template = json.loads(TEMPLATE.read_text())
     if template["loss_config"]["optimize_bv_params"]:
         raise ValueError("template must have fixed BV parameters")
     options = OptimizationConfig(**{**template["opt_config"], "n_steps": spec.n_steps,
-                                    "covariance_matrix_path": str(spec.precision_path)})
-    loss = LossConfig(primary_loss="hdx_uptake_sigma_MSE_loss", maxent_scaling=spec.maxent_scaling,
-                      optimize_bv_params=False)
+                                    "covariance_matrix_path": str(spec.precision_path),
+                                    "inner_step_size": settings["inner_step_size"]})
+    bv = dict(optimize_bv_params=False)
+    if settings["bv_trainable"]:
+        bv = dict(optimize_bv_params=True, trainable_model_parameters=frozenset({"bv_bc", "bv_bh"}))
+        if settings["bv_reg"]:
+            bv.update(regularization_losses=[{"name": f"model_params_{settings['bv_reg']}_loss"}],
+                      bv_reg_scaling=settings["bv_lambda"])
+    loss = LossConfig(primary_loss="hdx_uptake_sigma_MSE_loss", maxent_scaling=spec.maxent_scaling, **bv)
     extra = {}
-    if spec.arm == "kl_dg_p0_adam0.1":
-        _scale_inner_adam(ADAM_DIAGNOSTIC_SCALE)
     if spec.arm.startswith("kl_dg_p0"):
         z = np.load(spec.p0_path)
         logp0 = np.asarray(z["logp0"], dtype=np.float64)
@@ -383,7 +546,7 @@ def run_fit(spec):
                                   time_unit="min", bv_fixed=[BC, BH], regulariser_weight=1/spec.maxent_scaling,
                                   regulariser=("KL(w||p0_dG) maxent_reverse_KL_logp0_loss, start p0" if spec.arm.startswith("kl_dg_p0")
                                                else "maxent_convexKL_loss KL(uniform||w), start uniform"),
-                                  inner_adam_step=ADAM_DIAGNOSTIC_SCALE if spec.arm == "kl_dg_p0_adam0.1" else 1.0,
+                                  inner_adam_step=settings["inner_step_size"], arm_settings=settings,
                                   fit_seconds=time.time()-t0, code_sha256=digest(Path(__file__)))
     write_json(spec.config_path, config)
     print(f"Completed {spec.run_id} in {time.time()-t0:.0f}s", flush=True)
@@ -439,13 +602,14 @@ def conv_check_subset():
 # ============================================================================ main
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    ap.add_argument("--phase", choices=("prepare", "fit"), default="prepare")
+    ap.add_argument("--phase", choices=("prepare", "fit", "export-inputs"), default="prepare")
+    ap.add_argument("--split-type", choices=SPLIT_TYPES, default="blocks")
     ap.add_argument("--jobs", type=int, default=4)
     ap.add_argument("--cores", help="explicit comma-separated CPU list (2 per job)")
     ap.add_argument("--output-dir", type=Path, default=DEFAULT_OUTPUT)
     ap.add_argument("--ensembles", default=",".join(ENSEMBLES))
-    ap.add_argument("--arms", default=",".join(ARMS))
-    ap.add_argument("--splits", default="0,1,2,3,4,5")
+    ap.add_argument("--arms", default=",".join(ARMS), help=f"comma-separated; available: {','.join(ALL_ARMS)}")
+    ap.add_argument("--splits", default=None, help="comma-separated fold indices (default: all folds)")
     ap.add_argument("--conv-check", action="store_true", help=f"{CONV_CHECK_STEPS}-step runs on split 0, 3 S per arm")
     ap.add_argument("--limit", type=int, help="fit only the first N pending specs (timing tests)")
     ap.add_argument("--worker-spec", type=Path)
@@ -455,6 +619,9 @@ def main():
         if not completed(spec):
             run_fit(spec)
         return
+    if args.phase == "export-inputs":
+        export_inputs()
+        return
     args.output_dir = args.output_dir.resolve()
     args.output_dir.mkdir(parents=True, exist_ok=True)
     mpath = args.output_dir/"manifest.json"
@@ -462,13 +629,17 @@ def main():
     if args.phase == "prepare":
         infos, missing, sig = prepare(args.output_dir)
         inputs = [DATA/n for n in ("moprp.dexp", "moprp.weights", "moprp.times", "moprp.seq")]
-        inputs += [DATA/"_output"/"MoPrP_segments.txt", TEMPLATE, STUDY/"pop"/"p1_models.json",
-                   STUDY/"dg"/"d2_indicators.npz", STUDY/"selgci"/"q0_common.py"]
+        inputs += [DATA/"_output"/"MoPrP_segments.txt", TEMPLATE, RECIPE_INPUTS/"recipe_inputs.json"]
+        inputs += [RECIPE_INPUTS/f"logp0_{e}.txt" for e in ENSEMBLES]
         inputs += [FEATURES_SRC/f"{p}_{e}.{x}" for e in ENSEMBLES for p, x in (("features", "npz"), ("topology", "json"))]
         manifest.update(created_utc=datetime.now(timezone.utc).isoformat(), git=git_head(),
                         optimization_code_sha256=fitting_code_sha256(), input_sha256={str(p): digest(p) for p in inputs},
                         ensembles=infos, sparse_map_missing_residues=missing, sigma_pep=sig.tolist(),
-                        settings=dict(S_grid=S_GRID, arms=list(ARMS), split_type=SPLIT_TYPE, folds="q0_common.moprp_splits",
+                        settings=dict(S_grid=S_GRID, arms=list(ARMS), split_types=list(SPLIT_TYPES),
+                                      folds=dict(blocks="q0_common.moprp_splits",
+                                                 sequence_cluster_stratified=f"k={N_CLUSTERS}, peptide_disjoint, "
+                                                 f"{N_STRAT_FOLDS} distinct folds, min_split_size {MIN_SPLIT_SIZE}"),
+                                      arm_inner_step_size=ARM_INNER_STEP,
                                       bv_fixed=dict(bc=BC, bh=BH), frame_averaging_mode="rate", peptide_trim=PEPTIDE_TRIM,
                                       normalize_sparse_map_rows=True, primary_loss="hdx_uptake_sigma_MSE_loss",
                                       sigma="per-peptide pooled RMS of 1/weights, floor 0.0586",
@@ -483,10 +654,12 @@ def main():
         print(f"WARNING: fitting code changed since prepare: {changed}", flush=True)
     if args.conv_check:
         specs = build_specs(args.output_dir, ensembles=args.ensembles.split(","), arms=args.arms.split(","),
-                            splits=(0,), n_steps=CONV_CHECK_STEPS, s_subset=conv_check_subset())
+                            splits=(0,), n_steps=CONV_CHECK_STEPS, s_subset=conv_check_subset(),
+                            split_type=args.split_type)
     else:
         specs = build_specs(args.output_dir, ensembles=args.ensembles.split(","), arms=args.arms.split(","),
-                            splits=[int(x) for x in args.splits.split(",")])
+                            splits=None if args.splits is None else [int(x) for x in args.splits.split(",")],
+                            split_type=args.split_type)
     if args.limit:
         specs = [s for s in specs if not completed(s)][:args.limit]
     manifest.setdefault("fit_phases", []).append(dict(utc=datetime.now(timezone.utc).isoformat(), argv=sys.argv,
