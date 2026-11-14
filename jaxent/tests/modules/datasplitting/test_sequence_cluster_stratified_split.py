@@ -99,3 +99,41 @@ def test_strata_alternate_within_cluster():
         for s in segs[start:start + size]:
             assert ((s * SEGMENT_LEN + 1) in tr) == want_train
         start += size
+
+
+def overlapping_peptides(seed=0):
+    """Peptides of 8 residues starting every 4 residues: neighbours share 4 residues."""
+    from jaxent.src.custom_types.HDX import HDX_peptide
+
+    rng = np.random.default_rng(seed)
+    return [
+        HDX_peptide(
+            dfrac=[float(v) for v in rng.uniform(size=3)],
+            top=TopologyFactory.from_range("A", s, s + 7, fragment_name=f"pep{i}", fragment_index=i, peptide=True,
+                                           peptide_trim=0),
+        )
+        for i, s in enumerate(range(1, N_RES - 7, 4))
+    ]
+
+
+@pytest.mark.parametrize("seed", [0, 42, 84])
+def test_peptide_disjoint_partitions_overlapping_peptides(seed):
+    data = overlapping_peptides()
+    train, val = make_splitter(data, seed).sequence_cluster_stratified_split(n_clusters=3, peptide_disjoint=True)
+    fi = lambda dps: [int(d.top.fragment_index) for d in dps]
+    assert set(fi(train)).isdisjoint(fi(val))
+    assert sorted(fi(train) + fi(val)) == fi(data)
+    assert fi(train) == sorted(fi(train)) and fi(val) == sorted(fi(val))  # dataset order
+
+
+def test_default_reselection_can_put_overlapping_peptides_in_both_sets():
+    """Documents the residue-region re-selection that peptide_disjoint avoids."""
+    data = overlapping_peptides()
+    train, val = make_splitter(data, 42).sequence_cluster_stratified_split(n_clusters=3)
+    assert {int(d.top.fragment_index) for d in train} & {int(d.top.fragment_index) for d in val}
+
+
+def test_peptide_disjoint_rejects_remove_overlap():
+    with pytest.raises(ValueError, match="remove_overlap"):
+        make_splitter(overlapping_peptides()).sequence_cluster_stratified_split(peptide_disjoint=True,
+                                                                               remove_overlap=True)

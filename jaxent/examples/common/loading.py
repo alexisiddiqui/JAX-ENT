@@ -955,6 +955,7 @@ def run_data_splits(
     plot: bool = False,
     peptide_plot: bool = False,
     groups=None,
+    peptide_disjoint: bool = False,
 ) -> None:
     """Run multiple data splits and save each to its own folder.
 
@@ -991,6 +992,9 @@ def run_data_splits(
         ``"sequence_cluster_stratified"`` only: optional callable mapping a datapoint to a group key;
         a group (e.g. the residues of one peptide segment) is assigned to train or val as a whole.
         ``n_clusters`` sets the number of sequence clusters.
+    peptide_disjoint:
+        ``"sequence_cluster_stratified"`` only: every datapoint in exactly one set (see
+        ``DataSplitter.sequence_cluster_stratified_split``); requires ``remove_overlap=False``.
     """
     from jaxent.src.custom_types.datapoint import ExpD_Datapoint
     from jaxent.src.data.loader import ExpD_Dataloader
@@ -1027,7 +1031,8 @@ def run_data_splits(
             )
         elif split_type == "sequence_cluster_stratified":
             train_data, val_data = splitter.sequence_cluster_stratified_split(
-                remove_overlap=remove_overlap, n_clusters=n_clusters, groups=groups
+                remove_overlap=remove_overlap, n_clusters=n_clusters, groups=groups,
+                peptide_disjoint=peptide_disjoint,
             )
         elif split_type == "stratified":
             train_data, val_data = splitter.stratified_random_split(remove_overlap=remove_overlap)
