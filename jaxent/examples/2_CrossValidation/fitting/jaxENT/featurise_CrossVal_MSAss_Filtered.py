@@ -43,6 +43,14 @@ def _parse_args() -> argparse.Namespace:
     )
     parser.add_argument("--output-dir", type=Path, default=None)
     parser.add_argument(
+        "--trajectory",
+        action="append",
+        default=None,
+        metavar="NAME=PATH",
+        help="override an ensemble's trajectory (e.g. AF2_MSAss=/path/full.xtc to featurise the unclustered set); "
+        "repeatable; default = the 500-frame cluster xtcs",
+    )
+    parser.add_argument(
         "--kint-file", type=Path, default=DEFAULT_RATES,
         help="two-column '<resid> <rate min^-1>' file numbered as moprp.seq (default: HDXrate poly pD 4.0, 298 K)",
     )
@@ -88,6 +96,11 @@ def main() -> None:
         "AF2_MSAss": traj_root / "_cluster_MoPrP/clusters/all_clusters.xtc",
         "AF2_filtered": traj_root / "_cluster_MoPrP_filtered/clusters/all_clusters.xtc",
     }
+    for item in args.trajectory or ():
+        name, _, path = item.partition("=")
+        if name not in trajectories or not path:
+            raise SystemExit(f"--trajectory expects NAME=PATH with NAME in {sorted(trajectories)}: {item!r}")
+        trajectories[name] = Path(path).expanduser().resolve()
     for path in (topology_path, rate_path, time_path, *trajectories.values()):
         if not path.exists():
             raise FileNotFoundError(path)
