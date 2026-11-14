@@ -954,6 +954,7 @@ def run_data_splits(
     n_clusters: int = 25,
     plot: bool = False,
     peptide_plot: bool = False,
+    groups=None,
 ) -> None:
     """Run multiple data splits and save each to its own folder.
 
@@ -969,7 +970,7 @@ def run_data_splits(
         List of ``Partial_Topology`` objects for features.
     split_type:
         One of ``"random"``, ``"sequence"``, ``"sequence_cluster"``,
-        ``"stratified"``, ``"spatial"``.
+        ``"sequence_cluster_stratified"``, ``"stratified"``, ``"spatial"``.
     remove_overlap:
         Whether to remove overlapping residues between train and val sets.
     universe:
@@ -986,6 +987,10 @@ def run_data_splits(
     peptide_plot:
         Passed to ``plot_split_visualization``.  Set ``True`` for peptide-based
         data, ``False`` for single-residue protection factors.
+    groups:
+        ``"sequence_cluster_stratified"`` only: optional callable mapping a datapoint to a group key;
+        a group (e.g. the residues of one peptide segment) is assigned to train or val as a whole.
+        ``n_clusters`` sets the number of sequence clusters.
     """
     from jaxent.src.custom_types.datapoint import ExpD_Datapoint
     from jaxent.src.data.loader import ExpD_Dataloader
@@ -1019,6 +1024,10 @@ def run_data_splits(
         elif split_type == "sequence_cluster":
             train_data, val_data = splitter.sequence_cluster_split(
                 remove_overlap=remove_overlap, n_clusters=n_clusters
+            )
+        elif split_type == "sequence_cluster_stratified":
+            train_data, val_data = splitter.sequence_cluster_stratified_split(
+                remove_overlap=remove_overlap, n_clusters=n_clusters, groups=groups
             )
         elif split_type == "stratified":
             train_data, val_data = splitter.stratified_random_split(remove_overlap=remove_overlap)
