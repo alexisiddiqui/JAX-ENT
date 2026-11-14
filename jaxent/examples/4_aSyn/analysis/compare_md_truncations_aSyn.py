@@ -1,0 +1,157 @@
+"""Tris-MD vs control-MD at several trajectory lengths: coarse shape-state populations of the selected reweightings.
+
+For every campaign (MD ensemble x trajectory length x fit loss; residue-PF scaled-BV setup, seqclu3 splits) and every
+selector, loads the selected frame weights per (buffer condition, split) from <run>/_selection/_extracted/<rule>/ and
+the matching coarse shape-state labels (Compact / Rod / Wavy, data/_cluster_inertia*/coarse_cluster_labels.npy).
+
+  population  p_s = sum of weights of frames in state s (unweighted = the MD prior)
+  ddF         ddF_s = -ln(p_s(condition) / p_s(Tris_only buffer))   [kT], per split, then mean +/- SD over splits
+
+Writes <out>/coarse_states_per_split.csv, coarse_states_summary.csv and, per fit loss,
+coarse_populations_<loss>.png and coarse_ddF_vs_buffer_<loss>.png.
+"Tris_only" is the experimental buffer condition; "Tris-MD" / "control-MD" are the simulated ensembles.
+
+  python jaxent/examples/4_aSyn/analysis/compare_md_truncations_aSyn.py [--out <dir>]
+"""
+from __future__ import annotations
+
+import argparse
+from pathlib import Path
+
+import matplotlib
+
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt
+import matplotlib.ticker
+import numpy as np
+import pandas as pd
+
+HERE = Path(__file__).resolve().parent
+EX = HERE.parent
+FIT = EX / "fitting"
+DATA = EX / "data"
+SPLIT = "seqclu3_strat_segment_noNtip"
+CONDITIONS = ("Tris_only", "Extracellular", "Intracellular", "Lysosomal")
+RULES = ("ruleD_gci", "ruleD_gci_ens", "val_sigma_mse_min", "val_mse_min")
+STATES = ("Compact", "Rod", "Wavy")
+LOSSES = ("SigmaMSE", "MSE")
+# (MD ensemble, aggregate MD time in us over the 9 replicates (truncate_trajectories.sh: proportional prefix of each
+#  replicate; the full set is 1.08 us), run-dir pattern with {loss}, coarse-label dir)
+CAMPAIGNS = (
+    ("Tris-MD", 0.25, "_resPF_seqclu3_tris0.25us_{loss}_2000_20261114", "_cluster_inertia_tris_0.25us"),
+    ("Tris-MD", 0.5, "_resPF_seqclu3_tris0.5us_{loss}_2000_20261114", "_cluster_inertia_tris_0.5us"),
+    ("Tris-MD", 1.08, "_resPF_seqclu3_{loss}_2000_20261113", "_cluster_inertia"),
+    ("control-MD", 0.25, "_resPF_seqclu3_control0.25us_{loss}_2000_20261114", "_cluster_inertia_control_0.25us"),
+    ("control-MD", 0.5, "_resPF_seqclu3_control0.5us_{loss}_2000_20261114", "_cluster_inertia_control_0.5us"),
+    ("control-MD", 1.08, "_resPF_seqclu3_control1.0us_{loss}_2000_20261114", "_cluster_inertia_control"),
+)
+COND_COLOUR = {"Tris_only": "0.25", "Extracellular": "#1f77b4", "Intracellular": "#2ca02c", "Lysosomal": "#d62728"}
+MD_STYLE = {"Tris-MD": dict(ls="-", marker="o"), "control-MD": dict(ls="--", marker="s")}
+
+
+def collect():
+    rows = []
+    for md, length, pattern, cdir in CAMPAIGNS:
+        labels = np.load(DATA / cdir / "coarse_cluster_labels.npy", allow_pickle=True)
+        M = np.stack([labels == s for s in STATES]).astype(float)
+        prior = M.mean(1)
+        for loss in LOSSES:
+            ext = FIT / pattern.format(loss=loss) / "_selection" / "_extracted"
+            if not ext.exists():
+                print(f"missing: {ext}")
+                continue
+            for rule in RULES:
+                for k in range(3):
+                    for cond in CONDITIONS:
+                        f = ext / rule / f"{cond}_{loss}_{SPLIT}_split{k:03d}_selected.npz"
+                        if not f.exists():
+                            continue
+                        w = np.asarray(np.load(f)["frame_weights"][0], float)
+                        if len(w) != len(labels):
+                            raise ValueError(f"{f}: {len(w)} weights vs {len(labels)} labels ({cdir})")
+                        p = M @ (w / w.sum())
+                        rows.append(dict(md=md, length_us=length, loss=loss, rule=rule, split=k, condition=cond,
+                                         ESS=float(1.0 / np.sum((w / w.sum()) ** 2) / len(w)),
+                                         **{f"p_{s}": p[i] for i, s in enumerate(STATES)},
+                                         **{f"prior_{s}": prior[i] for i, s in enumerate(STATES)}))
+    t = pd.DataFrame(rows)
+    ref = t[t.condition == "Tris_only"].set_index(["md", "length_us", "loss", "rule", "split"])
+    for s in STATES:
+        r = ref[f"p_{s}"].reindex(pd.MultiIndex.from_frame(t[["md", "length_us", "loss", "rule", "split"]])).to_numpy()
+        t[f"ddF_{s}"] = -np.log(t[f"p_{s}"].to_numpy() / r)
+    return t
+
+
+def summarise(t):
+    keys = ["md", "length_us", "loss", "rule", "condition"]
+    cols = [c for c in t.columns if c.startswith(("p_", "ddF_", "prior_")) or c == "ESS"]
+    g = t.groupby(keys)[cols]
+    s = g.mean().add_suffix("_mean").join(g.std().add_suffix("_sd")).reset_index()
+    return s
+
+
+def plot(s, loss, kind, out):
+    d = s[s.loss == loss]
+    conds = CONDITIONS if kind == "p" else CONDITIONS[1:]
+    fig, axes = plt.subplots(len(RULES), len(STATES), figsize=(4.4 * len(STATES), 2.9 * len(RULES)), sharex=True,
+                             squeeze=False)
+    for i, rule in enumerate(RULES):
+        for j, st in enumerate(STATES):
+            ax = axes[i, j]
+            for md in MD_STYLE:
+                for cond in conds:
+                    g = d[(d.rule == rule) & (d.md == md) & (d.condition == cond)].sort_values("length_us")
+                    if g.empty:
+                        continue
+                    ax.errorbar(g.length_us * (0.97 if md == "Tris-MD" else 1.03), g[f"{kind}_{st}_mean"],
+                                yerr=g[f"{kind}_{st}_sd"], color=COND_COLOUR[cond], capsize=2, lw=1.2, ms=4,
+                                **MD_STYLE[md], label=f"{cond}, {md}")
+                if kind == "p":
+                    g = d[(d.rule == rule) & (d.md == md) & (d.condition == "Tris_only")].sort_values("length_us")
+                    ax.plot(g.length_us, g[f"prior_{st}_mean"], color="0.65", lw=2.5, alpha=0.5, ls=MD_STYLE[md]["ls"],
+                            label=f"unweighted {md}")
+            if kind == "ddF":
+                ax.axhline(0, color="k", lw=0.6)
+                ax.set_ylim(-1, 1)
+            ax.set_xscale("log"); ax.set_xticks([0.25, 0.5, 1.08], ["0.25", "0.5", "1.08"])
+            ax.xaxis.set_minor_locator(matplotlib.ticker.NullLocator()); ax.set_xlim(0.21, 1.3)
+            if i == 0:
+                ax.set_title(st, fontsize=11, fontweight="bold")
+            if j == 0:
+                ax.set_ylabel(f"{rule}\n" + ("population" if kind == "p" else "ΔΔF vs Tris_only buffer (kT)"))
+            if i == len(RULES) - 1:
+                ax.set_xlabel("aggregate MD time, 9 replicates (µs)")
+    h, l = axes[0, 0].get_legend_handles_labels()
+    fig.legend(h, l, loc="lower center", ncol=4, fontsize=8, frameon=False)
+    title = ("coarse shape-state populations" if kind == "p" else
+             "buffer-condition ΔΔF relative to the Tris_only buffer (−ln p_cond/p_Tris_only)")
+    fig.suptitle(f"Tris-MD (solid) vs control-MD (dashed): {title}; fit loss {loss}; mean ± SD over 3 splits",
+                 fontsize=10)
+    fig.tight_layout(rect=(0, 0.06, 1, 0.97))
+    fig.savefig(out / f"coarse_{'populations' if kind == 'p' else 'ddF_vs_buffer'}_{loss}.png", dpi=150)
+    plt.close(fig)
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--out", type=Path, default=HERE / "_md_truncations_20261114")
+    args = ap.parse_args()
+    args.out.mkdir(parents=True, exist_ok=True)
+    t = collect()
+    t.to_csv(args.out / "coarse_states_per_split.csv", index=False)
+    s = summarise(t)
+    s.to_csv(args.out / "coarse_states_summary.csv", index=False)
+    for loss in sorted(set(s.loss)):
+        plot(s, loss, "p", args.out)
+        plot(s, loss, "ddF", args.out)
+    pd.set_option("display.width", 250)
+    cols = ["md", "length_us", "condition"] + [f"ddF_{st}_mean" for st in STATES] + [f"ddF_{st}_sd" for st in STATES]
+    for loss in sorted(set(s.loss)):
+        for rule in RULES:
+            d = s[(s.loss == loss) & (s.rule == rule) & (s.condition != "Tris_only")]
+            print(f"\n== {loss} / {rule}")
+            print(d[cols].round(3).to_string(index=False))
+
+
+if __name__ == "__main__":
+    main()

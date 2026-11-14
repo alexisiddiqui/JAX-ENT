@@ -45,6 +45,7 @@ from typing import List, Literal
 
 import jax
 import jax.numpy as jnp
+import numpy as np
 
 os.environ["XLA_PYTHON_CLIENT_PREALLOCATE"] = "false"
 
@@ -69,6 +70,8 @@ CONDITIONS = ["Tris_only", "Extracellular", "Intracellular", "Lysosomal"]
 
 LOSS_NAME_MAP = {
     "MSE": "hdx_pf_l2_loss",
+    # precision-weighted (measured sigma) residue-PF loss; needs --precision-name
+    "SigmaMSE": "hdx_pf_sigma_l2_loss",
 }
 
 
@@ -125,6 +128,9 @@ def run_conditions_sweep(
     execution_mode: Literal["compiled", "python"] = "compiled",
     freeze_frame_weights: bool = False,
     fixed_bv_params: dict | None = None,
+    regulariser: str = "convexKL",
+    inner_step_size: float = 1.0,
+    precision_name: str | None = None,
 ) -> dict:
     """
     Run optimization sweep across maxent and BV regularization values for one condition.
@@ -252,6 +258,13 @@ def run_conditions_sweep(
 
         output_dir = os.path.join(output_base_dir, split_type)
         os.makedirs(output_dir, exist_ok=True)
+        cov_matrix = None
+        if precision_name is not None:
+            # diagonal precision indexed by fragment_index (make_filtered_splits_aSyn.py)
+            cov_matrix = jnp.asarray(np.load(os.path.join(datasplit_dir, condition, split_type, precision_name))["precision"])
+            print(f"  precision matrix {precision_name}: {cov_matrix.shape}")
+        elif LOSS_NAME_MAP[loss_name] == "hdx_pf_sigma_l2_loss":
+            raise ValueError("SigmaMSE needs --precision-name")
 
         for split_idx, (train_data, val_data) in enumerate(splits):
             print(f"  Processing split {split_idx:03d}")
@@ -298,7 +311,18 @@ def run_conditions_sweep(
                             convergence_rates=convergence_rates,
                             model_parameters_lr_scale=model_parameters_lr_scale,
                             optimizer="adam",
+                            inner_step_size=inner_step_size,
                         )
+                        extra = {}
+                        if regulariser == "reverseKL":
+                            # KL(w || uniform) in the MaxEnt slot, coefficient 1/maxent (as the uptake runner)
+                            from jaxent.examples.common.losses import maxent_reverse_KL_logp0_loss
+                            log_p0 = jnp.full((n_frames,), -np.log(n_frames), dtype=jnp.float32)
+                            extra["frame_regularizer"] = ("maxent_reverse_KL_logp0_loss",
+                                                          maxent_reverse_KL_logp0_loss, log_p0,
+                                                          1.0 / maxent_value)
+                        elif regulariser != "convexKL":
+                            raise ValueError(f"unknown regulariser {regulariser!r}")
 
                         run_optimization(
                             train_data=train_data,
@@ -313,8 +337,9 @@ def run_conditions_sweep(
                             opt_config=opt_config,
                             name=run_name,
                             output_dir=output_dir,
-                            cov_matrix=None,
+                            cov_matrix=cov_matrix,
                             execution_mode=execution_mode,
+                            **extra,
                         )
 
                         run_elapsed = time.time() - run_start_time
@@ -387,6 +412,9 @@ def run_all_conditions(
     execution_mode: Literal["compiled", "python"] = "compiled",
     freeze_frame_weights: bool = False,
     fixed_bv_params: dict | None = None,
+    regulariser: str = "convexKL",
+    inner_step_size: float = 1.0,
+    precision_name: str | None = None,
 ) -> List[dict]:
     """Run sweep for all conditions with MSE loss."""
     loss_names = ["MSE"]
@@ -426,6 +454,9 @@ def run_all_conditions(
                 execution_mode=execution_mode,
                 freeze_frame_weights=freeze_frame_weights,
                 fixed_bv_params=fixed_bv_params,
+                regulariser=regulariser,
+                inner_step_size=inner_step_size,
+                precision_name=precision_name,
             )
             all_results.append(result)
             print(f"Completed: {condition}-{loss_name}")
@@ -479,7 +510,7 @@ def main():
     parser.add_argument(
         "--loss-function",
         type=str,
-        choices=["MSE"],
+        choices=["MSE", "SigmaMSE"],
         default="MSE",
         help="Loss function to use (default: MSE).",
     )
@@ -589,6 +620,33 @@ def main():
              "optimise frame weights only, drop the BV regulariser (second stage).",
     )
 
+    parser.add_argument(
+        "--regulariser",
+        choices=("convexKL", "reverseKL"),
+        default="convexKL",
+        help="Frame regulariser: convexKL = pipeline default maxent_convexKL_loss (weight 1/maxent); "
+             "reverseKL = KL(w||uniform) via maxent_reverse_KL_logp0_loss (weight 1/maxent).",
+    )
+    parser.add_argument(
+        "--inner-step-size",
+        type=float,
+        default=1.0,
+        help="Base-optimiser (Adam) step size (OptimizationConfig.inner_step_size); 1.0 = historical.",
+    )
+    parser.add_argument(
+        "--precision-name",
+        type=str,
+        default=None,
+        help="File in _datasplits/<cond>/<split_type>/ holding a 'precision' matrix indexed by fragment_index "
+             "(used as the loader covariance_matrix, e.g. precision_measured.npz with --loss-function SigmaMSE).",
+    )
+    parser.add_argument(
+        "--maxent-values",
+        type=str,
+        default=None,
+        help="Comma-separated float list of maxent strengths; overrides --maxent-range.",
+    )
+
     args = parser.parse_args()
     fixed_bv_params = None
     if args.fixed_bv_params:
@@ -598,8 +656,13 @@ def main():
         parser.error("--freeze-frame-weights and --fixed-bv-params are mutually exclusive")
 
     try:
-        start_val, end_val = map(int, args.maxent_range.split(","))
-        maxent_values = list(range(start_val, end_val + 1))
+        if args.maxent_values:
+            maxent_values = [float(v) for v in args.maxent_values.split(",")]
+            if len({f"{v:.1f}" for v in maxent_values}) != len(maxent_values):
+                parser.error("--maxent-values must differ at one decimal (run names use maxent{v:.1f})")
+        else:
+            start_val, end_val = map(int, args.maxent_range.split(","))
+            maxent_values = list(range(start_val, end_val + 1))
     except ValueError:
         raise ValueError("maxent-range must be 'start,end' integers (e.g. '1,10')")
     if not maxent_values or any(value <= 0 for value in maxent_values):
@@ -646,6 +709,9 @@ def main():
             execution_mode=args.execution_mode,
             freeze_frame_weights=args.freeze_frame_weights,
             fixed_bv_params=fixed_bv_params,
+            regulariser=args.regulariser,
+            inner_step_size=args.inner_step_size,
+            precision_name=args.precision_name,
         )
 
     else:
@@ -665,6 +731,9 @@ def main():
             execution_mode=args.execution_mode,
             freeze_frame_weights=args.freeze_frame_weights,
             fixed_bv_params=fixed_bv_params,
+            regulariser=args.regulariser,
+            inner_step_size=args.inner_step_size,
+            precision_name=args.precision_name,
         )
 
     if args.output_dir:

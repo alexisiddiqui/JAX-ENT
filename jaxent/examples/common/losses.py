@@ -57,6 +57,26 @@ hdx_uptake_MSE_loss = hdx_uptake_eye_MSE_loss
 
 
 # ---------------------------------------------------------------------------
+def hdx_pf_sigma_l2_loss(model, dataset, prediction_index):
+    """Precision-weighted L2 loss on residue ln PF (the residue-PF analogue of hdx_uptake_sigma_MSE_loss).
+
+    Uses the dataloader's per-split precision matrix W (trace-normalised by the loader, trace(W) == n), so the
+    loss is r^T W r / n with r = mapped prediction - target; W = I reduces exactly to hdx_pf_l2_loss.
+    """
+    from jaxent.src.data.splitting.sparse_map import apply_sparse_mapping
+
+    pred_all = jnp.asarray(model.outputs[prediction_index].log_Pf).reshape(-1)
+
+    def one(split):
+        r = apply_sparse_mapping(split.residue_feature_ouput_mapping, pred_all) - split.y_true.reshape(-1)
+        W = split.covariance_matrix
+        if W is None:
+            return jnp.mean(r ** 2)
+        return jnp.dot(r, jnp.dot(W, r)) / r.shape[0]
+
+    return one(dataset.train), one(dataset.val)
+
+
 # Registry: string name → callable (for YAML config lookup)
 # ---------------------------------------------------------------------------
 
@@ -66,6 +86,7 @@ LOSS_REGISTRY: dict[str, JaxEnt_Loss] = {
     "hdx_uptake_moprp_raw_weighted_MSE_loss": hdx_uptake_moprp_raw_weighted_MSE_loss,
     # Primary data-fit losses
     "hdx_pf_l2_loss": hdx_pf_l2_loss,
+    "hdx_pf_sigma_l2_loss": hdx_pf_sigma_l2_loss,
     "hdx_uptake_mean_centred_MSE_loss": hdx_uptake_mean_centred_MSE_loss,
     "hdx_uptake_eye_MSE_loss": hdx_uptake_eye_MSE_loss,
     "hdx_uptake_MSE_loss": hdx_uptake_MSE_loss,

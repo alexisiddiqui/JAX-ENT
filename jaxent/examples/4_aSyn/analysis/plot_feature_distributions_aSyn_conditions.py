@@ -1228,6 +1228,9 @@ def plot_free_energy_landscape_per_metric(
     print(f"Saved {out_path}")
 
 
+TRIS_CONTACTS_NPZ: Path | None = None  # set from --tris-contacts-npz
+
+
 def plot_free_energy_difference_per_metric(
     metric_dir: Path,
     shape_axes: np.ndarray,
@@ -1238,8 +1241,9 @@ def plot_free_energy_difference_per_metric(
     gridsize: int = 20,
     ref_ratios: dict[str, tuple[float, float]] | None = None,
     weight_aggregation: str = "mean",
+    vmax: float = 2.0,
 ) -> None:
-    """1 row × N_conditions cols: free energy difference (weighted − unweighted) in shape space."""
+    """1 row × N_conditions cols: free energy difference (weighted − unweighted) in shape space, +/- vmax kT."""
     metric_name = metric_dir.name
     n_conds = len(cfg.ensembles)
     n_frames = len(shape_axes)
@@ -1292,8 +1296,8 @@ def plot_free_energy_difference_per_metric(
         # Compute difference
         diff = F_w - F_ref
 
-        # Fixed symmetric color scale: -8 to +8 kBT
-        norm = matplotlib.colors.TwoSlopeNorm(vmin=-8, vcenter=0, vmax=8)
+        # Fixed symmetric color scale: -vmax to +vmax kBT
+        norm = matplotlib.colors.TwoSlopeNorm(vmin=-vmax, vcenter=0, vmax=vmax)
         hb.set_array(diff)
         hb.set_norm(norm)
 
@@ -1327,12 +1331,98 @@ def plot_free_energy_difference_per_metric(
 
     # Shared colorbar from last valid hexbin
     if last_hb is not None:
-        cbar = fig.colorbar(last_hb, ax=axes, pad=0.02, shrink=0.8)
+        cbar = fig.colorbar(last_hb, ax=axes, pad=0.02, shrink=0.8, extend="both")
         cbar.set_label(r"$\Delta\Delta F / k_BT$ (weighted − unweighted)", fontsize=12)
 
     fig.suptitle(f"Free Energy Difference (Weighted − Unweighted) — {metric_name}",
                  fontsize=13, fontweight="bold")
     out_path = output_dir / f"free_energy_difference_{metric_name}.png"
+    fig.savefig(out_path, dpi=300, bbox_inches="tight")
+    plt.close(fig)
+    print(f"Saved {out_path}")
+
+
+def plot_free_energy_difference_vs_reference_per_metric(
+    metric_dir: Path,
+    shape_axes: np.ndarray,
+    cluster_labels: np.ndarray | None,
+    n_per_cluster: np.ndarray | None,
+    cfg: ExperimentConfig,
+    output_dir: Path,
+    reference: str = "Tris_only",
+    vmax: float = 1.0,
+    min_frames: int = 100,
+    gridsize: int = 20,
+    ref_ratios: dict[str, tuple[float, float]] | None = None,
+    weight_aggregation: str = "mean",
+) -> None:
+    """1 row x (N_conditions - 1) cols: condition minus reference free energy in shape space,
+    dF = -ln(P_cond / P_ref) per hexbin (both weighted, weights normalised), on a +/- vmax kT scale.
+    Bins holding fewer than min_frames frames are drawn grey (too few frames for a stable ratio)."""
+    metric_name = metric_dir.name
+    n_frames = len(shape_axes)
+    condition_weights = load_condition_weights(
+        metric_dir, cfg, cluster_labels, n_per_cluster, n_frames,
+        aggregation=weight_aggregation,
+    )
+    w_ref = condition_weights.get(reference)
+    others = [c for c in cfg.ensembles if c != reference]
+    if w_ref is None or not others:
+        print(f"Skipping condition-vs-{reference} difference for {metric_name}: no reference weights")
+        return
+    x, y = shape_axes[:, 0], shape_axes[:, 1]
+
+    def binned(weights):
+        fig_tmp, ax_tmp = plt.subplots()
+        hb = ax_tmp.hexbin(x, y, C=weights, reduce_C_function=np.sum, gridsize=gridsize, mincnt=1)
+        out = hb.get_array().copy(), hb.get_offsets().copy()
+        plt.close(fig_tmp)
+        return out
+
+    n_bin, offsets = binned(np.ones(n_frames))
+    p_ref, _ = binned(np.asarray(w_ref, float) / np.sum(w_ref))
+
+    fig, axes = plt.subplots(1, len(others), figsize=(5 * len(others), 5), constrained_layout=True, squeeze=False)
+    norm = matplotlib.colors.TwoSlopeNorm(vmin=-vmax, vcenter=0, vmax=vmax)
+    last_hb = None
+    for col_idx, condition in enumerate(others):
+        ax = axes[0, col_idx]
+        w = condition_weights[condition]
+        if w is None:
+            ax.text(0.5, 0.5, f"No data for {condition}", transform=ax.transAxes, ha="center", va="center", color="red")
+            ax.set_title(f"{condition} − {reference}", fontsize=11, fontweight="bold")
+            continue
+        p_c, _ = binned(np.asarray(w, float) / np.sum(w))
+        with np.errstate(divide="ignore", invalid="ignore"):
+            diff = -np.log(p_c / p_ref)
+        diff = np.where(n_bin >= min_frames, diff, np.nan)
+        hb = ax.hexbin(x, y, C=np.ones(n_frames), reduce_C_function=np.sum, gridsize=gridsize, mincnt=1,
+                       cmap="PuOr", edgecolors="none")
+        if not np.allclose(hb.get_offsets(), offsets):
+            raise RuntimeError("hexbin grids differ between reference and condition")
+        hb.set_array(np.ma.masked_invalid(diff)); hb.set_norm(norm)
+        hb.get_cmap().set_bad("0.85")
+        last_hb = hb
+        ax.plot([0, 1, 0.5, 0], [1, 1, 0.5, 1], "k--", lw=1.5, zorder=5)
+        label_kw = dict(fontsize=10, zorder=6,
+                        path_effects=[matplotlib.patheffects.Stroke(linewidth=3, foreground='white'),
+                                      matplotlib.patheffects.Normal()])
+        ax.text(0, 1.04, r"Rod", ha="center", **label_kw)
+        ax.text(1, 1.04, r"Sphere", ha="center", **label_kw)
+        ax.text(0.5, 0.46, r"Disk", ha="center", **label_kw)
+        ax.plot([0.5, 1], [0.5, 1], color="gray", lw=1, ls=":", alpha=0.7, zorder=4)
+        ax.set_xlim(-0.08, 1.12); ax.set_ylim(0.42, 1.10)
+        ax.set_xlabel(r"$I_1/I_3$", fontsize=11)
+        if col_idx == 0:
+            ax.set_ylabel(r"$I_2/I_3$", fontsize=11)
+        ax.set_title(f"{condition} − {reference}", fontsize=11, fontweight="bold", pad=10)
+        _overlay_references(ax, ref_ratios, is_legend=(col_idx == 0))
+    if last_hb is not None:
+        cbar = fig.colorbar(last_hb, ax=axes, pad=0.02, shrink=0.8)
+        cbar.set_label(rf"$\Delta F / k_BT$ (condition − {reference}); grey: < {min_frames} frames", fontsize=11)
+    fig.suptitle(f"Free energy difference between conditions (vs {reference}) — {metric_name}",
+                 fontsize=13, fontweight="bold")
+    out_path = output_dir / f"free_energy_difference_vs_{reference}_{metric_name}.png"
     fig.savefig(out_path, dpi=300, bbox_inches="tight")
     plt.close(fig)
     print(f"Saved {out_path}")
@@ -1345,8 +1435,9 @@ def plot_free_energy_uncertainty_per_metric(
     output_dir: Path,
     gridsize: int = 20,
     ref_ratios: dict[str, tuple[float, float]] | None = None,
+    vmax: float = 2.0,
 ) -> None:
-    """1 row × N_conditions cols: std dev of free energy across weight replicates."""
+    """1 row × N_conditions cols: std dev of free energy across weight replicates, 0..vmax kT."""
     metric_name = metric_dir.name
     n_conds = len(cfg.ensembles)
     n_frames = len(shape_axes)
@@ -1394,7 +1485,7 @@ def plot_free_energy_uncertainty_per_metric(
                        mincnt=1, cmap="Reds", edgecolors="none")
         last_hb = hb
         hb.set_array(F_std)
-        hb.set_norm(matplotlib.colors.Normalize(vmin=0, vmax=40))
+        hb.set_norm(matplotlib.colors.Normalize(vmin=0, vmax=vmax))
 
         # Shape boundary triangle
         triangle_x = [0, 1, 0.5, 0]
@@ -1420,7 +1511,7 @@ def plot_free_energy_uncertainty_per_metric(
         _overlay_references(ax, ref_ratios, is_legend=(col_idx == 0))
 
     if last_hb is not None:
-        cbar = fig.colorbar(last_hb, ax=axes, pad=0.02, shrink=0.8)
+        cbar = fig.colorbar(last_hb, ax=axes, pad=0.02, shrink=0.8, extend="max")
         cbar.set_label(r"$\sigma(\Delta F) / k_BT$ across replicates", fontsize=12)
 
     fig.suptitle(f"Free Energy Uncertainty (Replicate Std Dev) — {metric_name}",
@@ -1985,7 +2076,7 @@ def plot_tris_bound_distributions_per_metric(
     # Example directory (jaxent/examples/4_aSyn) from this script's location; the previous
     # metric_dir.parents[3] resolved to fitting/ for benchmark layouts and silently skipped plots.
     exp_dir = Path(__file__).resolve().parents[1]
-    tris_npz_path = exp_dir / "data" / "_aSyn" / "tris_MD" / "features" / "tris_residue_contacts.npz"
+    tris_npz_path = TRIS_CONTACTS_NPZ or exp_dir / "data" / "_aSyn" / "tris_MD" / "features" / "tris_residue_contacts.npz"
     if not tris_npz_path.exists():
         print(f"WARNING: tris contact file not found at {tris_npz_path}. Skipping Tris bound plot.")
         return
@@ -2009,6 +2100,12 @@ def plot_tris_bound_distributions_per_metric(
         else:
             X.append(np.zeros(tris_bound_all.shape[0]))
     X = np.stack(X, axis=1).astype(float)  # shape (n_frames, len(full_range))
+    n_w = next((len(np.load(f)["frame_weights"][0]) for c in cfg.ensembles
+                for f in metric_dir.glob(f"{c}_*_selected.npz")), None)
+    if n_w is not None and n_w != tris_bound_all.shape[0]:
+        print(f"Skipping Tris plot: {tris_npz_path} has {tris_bound_all.shape[0]} frames, the selected weights {n_w} "
+              f"(pass --tris-contacts-npz for this ensemble)")
+        return
 
     # Calculate unweighted mean and SD
     unweighted_mean = X.mean(axis=0)
@@ -2096,7 +2193,7 @@ def plot_tris_contacts_distributions_per_metric(
     # Example directory (jaxent/examples/4_aSyn) from this script's location; the previous
     # metric_dir.parents[3] resolved to fitting/ for benchmark layouts and silently skipped plots.
     exp_dir = Path(__file__).resolve().parents[1]
-    tris_npz_path = exp_dir / "data" / "_aSyn" / "tris_MD" / "features" / "tris_residue_contacts.npz"
+    tris_npz_path = TRIS_CONTACTS_NPZ or exp_dir / "data" / "_aSyn" / "tris_MD" / "features" / "tris_residue_contacts.npz"
     if not tris_npz_path.exists():
         print(f"WARNING: tris contact file not found at {tris_npz_path}. Skipping Tris contacts plot.")
         return
@@ -2125,6 +2222,12 @@ def plot_tris_contacts_distributions_per_metric(
         else:
             X.append(np.zeros(tris_contacts_all.shape[0]))
     X = np.stack(X, axis=1).astype(float)  # shape (n_frames, len(full_range))
+    n_w = next((len(np.load(f)["frame_weights"][0]) for c in cfg.ensembles
+                for f in metric_dir.glob(f"{c}_*_selected.npz")), None)
+    if n_w is not None and n_w != tris_contacts_all.shape[0]:
+        print(f"Skipping Tris plot: {tris_npz_path} has {tris_contacts_all.shape[0]} frames, the selected weights {n_w} "
+              f"(pass --tris-contacts-npz for this ensemble)")
+        return
 
     # Calculate unweighted mean and SD
     unweighted_mean = X.mean(axis=0)
@@ -2237,9 +2340,23 @@ def main():
                         help=f"C-tail Rg threshold in Å for extended/compact split (default: data median)")
     parser.add_argument("--shape-sel", default="resid 1-114 and name CA",
                         help="Selection range for inertia tensor shape-space plots (default: 'resid 1-114 and name CA')")
+    parser.add_argument("--tris-contacts-npz", default=None,
+                        help="tris_residue_contacts.npz matching the ensemble's frames (default: Tris-MD 1.0 us)")
+    parser.add_argument("--df-vmax", type=float, default=2.0,
+                        help="Colour range (+/- kT) of the weighted - unweighted free energy difference (was 8)")
+    parser.add_argument("--df-unc-vmax", type=float, default=2.0,
+                        help="Colour range (0..kT) of the free energy uncertainty across replicates (was 40)")
+    parser.add_argument("--ddf-reference", default="Tris_only",
+                        help="Reference condition for the condition-vs-reference free energy difference plot")
+    parser.add_argument("--ddf-vmax", type=float, default=1.0,
+                        help="Colour scale (+/- kT) of the condition-vs-reference free energy difference plot")
+    parser.add_argument("--ddf-min-frames", type=int, default=100,
+                        help="Bins with fewer frames are greyed in the condition-vs-reference plot")
     parser.add_argument("--metrics", nargs="+", default="val_mse_min",
                         help="Optional list of metric subdirectories to process (e.g. 'bv_bh_max'). If omitted, all detected are processed.")
     args = parser.parse_args()
+    global TRIS_CONTACTS_NPZ
+    TRIS_CONTACTS_NPZ = Path(args.tris_contacts_npz).resolve() if args.tris_contacts_npz else None
 
     # Resolve paths
     script_dir = Path(__file__).resolve().parent
@@ -2500,6 +2617,21 @@ def main():
                 output_dir,
                 ref_ratios=ref_ratios,
                 weight_aggregation=args.weight_aggregation,
+                vmax=args.df_vmax,
+            )
+
+            plot_free_energy_difference_vs_reference_per_metric(
+                metric_dir,
+                shape_axes,
+                cluster_labels,
+                n_per_cluster,
+                cfg,
+                output_dir,
+                reference=args.ddf_reference,
+                vmax=args.ddf_vmax,
+                min_frames=args.ddf_min_frames,
+                ref_ratios=ref_ratios,
+                weight_aggregation=args.weight_aggregation,
             )
 
             plot_free_energy_uncertainty_per_metric(
@@ -2508,6 +2640,7 @@ def main():
                 cfg,
                 output_dir,
                 ref_ratios=ref_ratios,
+                vmax=args.df_unc_vmax,
             )
 
         if macro_labels is not None:

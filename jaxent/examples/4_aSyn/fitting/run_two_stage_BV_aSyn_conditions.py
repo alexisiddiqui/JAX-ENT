@@ -11,6 +11,12 @@ Stage 2 (``<out>/``, standard layout for run_comprehensive_analysis.sh): the man
 parameters pinned to the stage-1 values of the same condition / arm / split and no BV regulariser
 (``--fixed-bv-params``).  Then ``run_comprehensive_analysis.sh <out>`` as the original runner does.
 
+Residue-PF scaled-BV mode (``--stage1 scale20-80``, 2026-11-12): stage 1 is
+``calibrate_bv_scale_aSyn.py`` (one scale s per condition on residues 20-80, uniform weights, (bc, bh) =
+s * (0.35, 2.0)); stage 2 sweeps the S grid ``SCALE_MAXENT`` with ``--regulariser reverseKL
+--inner-step-size 0.1`` (KL(w||uniform), weight 1/S, Adam step 0.1), BV pinned, 3 sequence-cluster splits;
+then ``analysis/select_asyn_residue_pf.py`` (rule D / GCI vs val-MSE) instead of the comprehensive analysis.
+
 Usage (repo root, .venv):  python jaxent/examples/4_aSyn/fitting/run_two_stage_BV_aSyn_conditions.py [--jobs 10]
                            [--smoke] [--out DIR] [--skip-analysis]
 """
@@ -35,6 +41,11 @@ MAXENT = (1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100, 10
 BVREG = (0.5, 1.0)
 SPLIT_TYPE = "sequence_cluster"
 N_SPLITS = 3
+CALIBRATE = HERE/"calibrate_bv_scale_aSyn.py"
+SELECT = EX/"analysis"/"select_asyn_residue_pf.py"
+SCALE_MAXENT = (0.3, 0.5, 0.7, 1.0, 1.5, 2.0, 3.0, 4.0, 6.0, 10.0, 20.0, 50.0)  # pilot: ESS 91 % at 1, 2 % at 10
+SCALE_OPTIONS = ["--regulariser", "reverseKL", "--inner-step-size", "0.1", "--bvreg-range", "0,0",
+                 "--n-replicates", str(3)]
 COMMON = ["--loss-function", "MSE", "--bv-reg-function", "L1", "--split-types", SPLIT_TYPE,
           "--initial-steps", "0", "--initial-learning-rate", "1.0", "--learning-rate", "1.0",
           "--ema-alpha", "0.5", "--forward-model-scaling", "1000.0", "--model-parameters-lr-scale", "1.0"]
@@ -94,7 +105,16 @@ def main():
     ap.add_argument("--smoke", action="store_true", help="1 condition, 2 maxent values, 50 steps")
     ap.add_argument("--skip-stage1", action="store_true", help="reuse <out>_stage1/fitted_bv_params.json")
     ap.add_argument("--skip-analysis", action="store_true")
+    ap.add_argument("--stage1", choices=("bvfit", "scale20-80"), default="bvfit",
+                    help="bvfit: original bc/bh fit with frames frozen; scale20-80: residue-PF scaled-BV campaign")
+    ap.add_argument("--split-type", default=SPLIT_TYPE, help="scale20-80 mode: split type directory")
+    ap.add_argument("--loss", choices=("MSE", "SigmaMSE"), default="MSE", help="scale20-80 mode: residue-PF loss")
+    ap.add_argument("--precision-name", default=None, help="scale20-80 mode: precision file (SigmaMSE)")
+    ap.add_argument("--features-dir", type=Path, default=None,
+                    help="scale20-80 mode: ensemble feature dir (features.npz + topology.json); default Tris-MD 1.0 us")
     a = ap.parse_args()
+    if a.stage1 == "scale20-80":
+        return run_scale_campaign(a)
     conditions = tuple(a.conditions.split(","))
     maxent = MAXENT
     if a.smoke:
@@ -141,6 +161,49 @@ def main():
                                   env={**os.environ, "PYTHONPATH": str(EX.parents[2])}).returncode
         print(f"analysis exit {code}", flush=True)
     print("TWO_STAGE_DONE", flush=True)
+
+
+def run_scale_campaign(a):
+    conditions = tuple(a.conditions.split(","))
+    maxent = SCALE_MAXENT
+    if a.smoke:
+        conditions, maxent, a.n_steps = conditions[:1], (1.0, 10.0), 100
+    ts = datetime.now().strftime("%Y%m%d_%H%M%S")
+    out = (a.out or HERE/f"_resPF_scaledBV_{a.n_steps}{'_smoke' if a.smoke else ''}_{ts}").resolve()
+    stage1 = out.with_name(out.name+"_stage1")
+    py = sys.executable
+    env = {**os.environ, "PYTHONPATH": str(EX.parents[2])}
+    if not a.skip_stage1:
+        subprocess.run([py, str(CALIBRATE), "--out", str(stage1),
+                        *(["--features-dir", str(a.features_dir.resolve())] if a.features_dir else [])],
+                       check=True, env=env)
+    pjson = stage1/"fixed_bv_params.json"
+    common = list(COMMON)
+    common[common.index("--loss-function")+1] = a.loss
+    common[common.index("--split-types")+1] = a.split_type
+    if a.precision_name:
+        common += ["--precision-name", a.precision_name]
+    if a.features_dir:  # recorded in the manifest via options
+        common += ["--features-dir", str(a.features_dir.resolve())]
+    cmds = [(f"{cond}_maxent{m:g}",
+             [py, str(OPTIMISE), "--condition", cond, "--maxent-values", f"{m}", "--n-steps", str(a.n_steps),
+              "--fixed-bv-params", str(pjson), "--output-dir", str(out), *SCALE_OPTIONS, *common])
+            for cond in conditions for m in maxent]
+    out.mkdir(parents=True, exist_ok=True)
+    (out/"scale_campaign_manifest.json").write_text(json.dumps(dict(
+        created=ts, n_steps=a.n_steps, maxent=list(maxent), conditions=list(conditions), stage1_dir=str(stage1),
+        fixed_bv_params=json.loads(pjson.read_text()), options=SCALE_OPTIONS+common,
+        note="residue ln PF targets (bradykinin-undone k_obs, bradykinin-corrected k_int); stage 1 one BV scale per "
+             "condition on residues 20-80 with uniform weights; stage 2 frame weights only, BV pinned, "
+             "reverse KL(w||uniform) weight 1/S, Adam inner step 0.1; selection on final states"), indent=2))
+    print(f"Stage 2: {len(cmds)} jobs x 3 splits -> {out}", flush=True)
+    run_jobs(cmds, a.jobs, out/"logs")
+    if not a.skip_analysis:
+        subprocess.run([py, str(SELECT), "--runs", str(out), "--stage1", str(stage1),
+                        "--conditions", ",".join(conditions), "--split-type", a.split_type, "--loss", a.loss,
+                        *(["--features-dir", str(a.features_dir.resolve())] if a.features_dir else [])],
+                       check=True, env=env)
+    print("SCALE_CAMPAIGN_DONE", flush=True)
 
 
 if __name__ == "__main__":
