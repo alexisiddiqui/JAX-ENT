@@ -104,7 +104,22 @@ RECIPE_ARM = "kl_dg_p0_adam0.1"
 BV_LAMBDAS = (0.001, 0.01, 0.1, 1.0)   # data loss ~0.01: lambda 1 already pins BV (smoke test)
 EXTRA_ARMS = (f"{RECIPE_ARM}_frameuptake", f"{RECIPE_ARM}_bvfree",
               *(f"{RECIPE_ARM}_bv{fn}_{lam:g}" for fn in ("L1", "L2") for lam in BV_LAMBDAS))
-ALL_ARMS = ARMS + EXTRA_ARMS
+# Median-calibrated BV priors (2026-11-16; jaxent.src.analysis.bv_calibration, inspection in
+# calibrate_moprp_bv_prior.py), named <recipe>_cal-<source>-<approach>-<mode>[_bvL2_<l>]:
+#   source   single = the topology structure MoPrP_max_plddt_4334.pdb (one frame; identical for both modes)
+#            ens    = the ensemble itself at uniform weights, with the mode's own effective ln PF
+#   approach offset = k_int * exp(-delta), bc/bh 0.35/2.0;  scale = bc, bh = s * 0.35, s * 2.0 (k_int unscaled)
+#   mode     rate | frameuptake (frame_uptake averaging)
+#   _bvL2_<l> bv_bc, bv_bh trainable, model_params_L2_loss centred on the calibrated bc/bh (delta stays fixed)
+# The calibration matches median(ln PF_eff) over the residues with median.pfact > 0 to median(median.pfact > 0).
+SINGLE_FEATURES = HERE/"_featurise_a101_k109_single4334"   # featurise_CrossVal_MSAss_Filtered.py --trajectory <pdb>
+CAL_SOURCES = ("single", "ens")
+CAL_APPROACHES = ("offset", "scale")
+CAL_MODES = {"rate": "rate", "frameuptake": "frame_uptake"}
+CAL_LAMBDAS = (0.01, 0.1)
+CAL_ARMS = tuple(f"{RECIPE_ARM}_cal-{src}-{ap}-{mt}" + ("" if lam is None else f"_bvL2_{lam:g}")
+                 for src in CAL_SOURCES for ap in CAL_APPROACHES for mt in CAL_MODES for lam in (None, *CAL_LAMBDAS))
+ALL_ARMS = ARMS + EXTRA_ARMS + CAL_ARMS
 RECIPE_INPUTS = EXPERIMENT/"data"/"MoPrP_recipe_inputs"   # tracked delta + dG p0 (exported from STUDY)
 SPLIT_TYPES = ("blocks", "sequence_cluster_stratified")
 N_CLUSTERS = 3
@@ -154,11 +169,22 @@ def load_recipe_inputs():
 def arm_settings(arm):
     """Fitting settings encoded by an arm name (see EXTRA_ARMS)."""
     out = dict(frame_averaging_mode="rate", inner_step_size=ARM_INNER_STEP.get(arm, 1.0), bv_trainable=False,
-               bv_reg=None, bv_lambda=0.0)
+               bv_reg=None, bv_lambda=0.0, bv_prior=None)
     if arm.startswith(RECIPE_ARM+"_"):
         tag = arm[len(RECIPE_ARM)+1:]
         out["inner_step_size"] = ARM_INNER_STEP[RECIPE_ARM]
-        if tag == "frameuptake":
+        if tag.startswith("cal-"):
+            cal, _, bv = tag.partition("_")
+            _, src, ap, mt = cal.split("-")
+            if src not in CAL_SOURCES or ap not in CAL_APPROACHES or mt not in CAL_MODES:
+                raise ValueError(f"unknown arm {arm}")
+            out.update(bv_prior=(src, ap), frame_averaging_mode=CAL_MODES[mt])
+            if bv:
+                fn, lam = bv[2:].split("_")
+                if fn != "L2":
+                    raise ValueError(f"unknown arm {arm}")
+                out.update(bv_trainable=True, bv_reg=fn, bv_lambda=float(lam))
+        elif tag == "frameuptake":
             out["frame_averaging_mode"] = "frame_uptake"
         elif tag == "bvfree":
             out["bv_trainable"] = True
@@ -173,9 +199,9 @@ def arm_settings(arm):
 
 
 def is_baseline(arm):
-    """Rate averaging with BV fixed (the objective the NumPy reference solver reproduces)."""
+    """Rate averaging, production delta, BV fixed (the objective the NumPy reference solver reproduces)."""
     st = arm_settings(arm)
-    return st["frame_averaging_mode"] == "rate" and not st["bv_trainable"]
+    return st["frame_averaging_mode"] == "rate" and not st["bv_trainable"] and st["bv_prior"] is None
 
 
 def digest(path):
@@ -262,7 +288,20 @@ class RunSpec:
 
     @property
     def features_dir(self):
-        return Path(self.output_dir)/"features"
+        prior = arm_settings(self.arm)["bv_prior"]
+        if prior is None:
+            return Path(self.output_dir)/"features"
+        return Path(self.output_dir)/"features"/f"cal-{prior[0]}-{prior[1]}-{self.frame_averaging_mode}"
+
+    @property
+    def bv_prior(self):
+        """(bc, bh, delta) of the arm's calibrated prior (bv_priors.json), or the production (BC, BH, delta)."""
+        prior = arm_settings(self.arm)["bv_prior"]
+        if prior is None:
+            return BC, BH, None
+        p = json.loads((Path(self.output_dir)/"bv_priors.json").read_text())
+        v = p["priors"][f"cal-{prior[0]}-{prior[1]}"][self.ensemble][self.frame_averaging_mode]
+        return v["bv_bc"], v["bv_bh"], v["delta"]
 
     @property
     def datasplit_dir(self):
@@ -376,9 +415,22 @@ def stratified_folds(data, labels, sig):
     raise ValueError(f"only {len(folds)} distinct stratified folds in 50 seeds")
 
 
+def peptide_dataset(dexp, segs):
+    """All 14 peptides as HDX_peptide datapoints, fragment_index = dexp column order."""
+    import jaxent.src.interfaces.topology as pt
+    from jaxent.src.custom_types.HDX import HDX_peptide
+    data = []
+    for i, (s, e) in enumerate(segs):
+        top = pt.TopologyFactory.from_range(chain="A", start=int(s), end=int(e), fragment_index=i, peptide=True,
+                                            peptide_trim=PEPTIDE_TRIM, fragment_name="MoPrPCrossVal")
+        if sorted(top.peptide_residues) != list(range(s+PEPTIDE_TRIM, e+1)):
+            raise ValueError(f"peptide_trim mismatch for {s}-{e}")
+        data.append(HDX_peptide(dfrac=[float(v) for v in dexp[i]], top=top))
+    return data
+
+
 def prepare(out):
     import dataclasses
-    import jaxent.src.interfaces.topology as pt
     from jaxent.src.custom_types.datapoint import ExpD_Datapoint
     from jaxent.src.custom_types.HDX import HDX_peptide
     from jaxent.src.models.HDX.BV.features import BV_input_features
@@ -389,13 +441,7 @@ def prepare(out):
     delta, logp0s, meta = load_recipe_inputs()
     # --- datasplits (full + 6 block folds + stratified folds), fragment_index = dexp column
     ds = out/"datasplits"
-    data = []
-    for i, (s, e) in enumerate(segs):
-        top = pt.TopologyFactory.from_range(chain="A", start=int(s), end=int(e), fragment_index=i, peptide=True,
-                                            peptide_trim=PEPTIDE_TRIM, fragment_name="MoPrPCrossVal")
-        if sorted(top.peptide_residues) != list(range(s+PEPTIDE_TRIM, e+1)):
-            raise ValueError(f"peptide_trim mismatch for {s}-{e}")
-        data.append(HDX_peptide(dfrac=[float(v) for v in dexp[i]], top=top))
+    data = peptide_dataset(dexp, segs)
     save = lambda items, stem: ExpD_Datapoint.save_list_to_files(items, json_path=str(stem)+"_topology.json",
                                                                   csv_path=str(stem)+"_dfrac.csv")
     ds.mkdir(parents=True, exist_ok=True)
@@ -457,6 +503,7 @@ def prepare(out):
         print(f"[prepare] {ens}: delta {delta[ens]:.4f}, clamped cells in study {infos[ens]['frac_cells_clamped_in_study']:.3f}, "
               f"p0 rec {infos[ens]['p0_recovery']:.1f} ESS {infos[ens]['p0_ESS']:.2f}, uniform rec "
               f"{infos[ens]['uniform_recovery']:.1f}", flush=True)
+    priors = calibrated_priors(fdir)
     # --- sparse-map proline check on the copied features
     from jaxent.examples.common import loading
     from jaxent.src.data.splitting.sparse_map import check_unrepresented_residues
@@ -469,7 +516,54 @@ def prepare(out):
         miss = check_unrepresented_residues(topology, full, residue_names=names, allow_missing_residues=False)
         missing[ens] = {f"{full[i].top.residue_start}-{full[i].top.residue_end}": r for i, r in miss.items()}
     print(f"[prepare] peptide residues absent from features (must be prolines): {missing}", flush=True)
-    return infos, missing, sig
+    return infos, missing, sig, priors
+
+
+def calibrated_priors(fdir):
+    """Median-calibrated BV priors (see CAL_ARMS) -> <out>/bv_priors.json and per-prior feature copies
+    features/cal-<source>-<approach>-<mode>/features_<ens>.npz with k_int * exp(-delta)."""
+    import dataclasses
+    from jaxent.src.analysis.bv_calibration import calibrate_bv_median
+    from jaxent.src.models.HDX.BV.features import BV_input_features
+    pfact = dict(np.loadtxt(DATA/"median.pfact"))
+    times = np.asarray(configured_model().params.timepoints, float).reshape(-1)
+    residues = lambda d, e: [t["residues"] for t in json.loads((d/f"topology_{e}.json").read_text())["topologies"]]
+    single = BV_input_features.load(str(SINGLE_FEATURES/"features_AF2_MSAss.npz"))
+    if np.asarray(single.heavy_contacts).shape[1] != 1:
+        raise ValueError("single-structure features must have one frame")
+    priors = {f"cal-{src}-{ap}": {} for src in CAL_SOURCES for ap in CAL_APPROACHES}
+    for ens in ENSEMBLES:
+        if residues(SINGLE_FEATURES, "AF2_MSAss") != residues(FEATURES_SRC, ens):
+            raise ValueError(f"single-structure residues differ from {ens}")
+        if not np.allclose(np.asarray(single.k_ints), np.asarray(BV_input_features.load(
+                str(FEATURES_SRC/f"features_{ens}.npz")).k_ints)):
+            raise ValueError(f"single-structure k_int differ from {ens}")
+        feat = BV_input_features.load(str(FEATURES_SRC/f"features_{ens}.npz"))
+        res = [r[0] for r in residues(FEATURES_SRC, ens)]
+        y = np.array([pfact.get(int(r), -1.0) for r in res])
+        for ap in CAL_APPROACHES:
+            for mode in CAL_MODES.values():
+                for src, f, m in (("single", single, "rate"), ("ens", feat, mode)):   # one frame: rate is exact
+                    c = calibrate_bv_median(f.heavy_contacts, f.acceptor_contacts, y, y > 0, None, m, ap,
+                                            k_ints=f.k_ints, timepoints=times, bv_bc=BC, bv_bh=BH)
+                    priors[f"cal-{src}-{ap}"].setdefault(ens, {})[mode] = dict(
+                        s=c.s, delta=c.delta, bv_bc=c.bv_bc, bv_bh=c.bv_bh, calibrated_mode=m,
+                        target_median=c.target_median, model_median=c.model_median,
+                        uncalibrated_median=c.uncalibrated_median, n_residues=c.n_residues, n_at_bound=c.n_at_bound)
+                    d = fdir/f"cal-{src}-{ap}-{mode}"
+                    d.mkdir(parents=True, exist_ok=True)
+                    k = np.asarray(feat.k_ints, float)
+                    dataclasses.replace(feat, k_ints=np.asarray(k*np.exp(-c.delta), dtype=np.asarray(feat.k_ints).dtype)
+                                        ).save(str(d/f"features_{ens}.npz"))
+                    (d/f"topology_{ens}.json").write_bytes((FEATURES_SRC/f"topology_{ens}.json").read_bytes())
+                    print(f"[prepare] {ens} cal-{src}-{ap}-{mode}: s {c.s:.4f} delta {c.delta:+.4f} "
+                          f"(bc {c.bv_bc:.4f}, bh {c.bv_bh:.4f})", flush=True)
+    out = dict(description="median-calibrated BV priors (jaxent.src.analysis.bv_calibration.calibrate_bv_median); "
+                           "residues median.pfact > 0; ens = uniform weights, mode's own effective ln PF; single = "
+                           "MoPrP_max_plddt_4334.pdb (one frame)", single_features=str(SINGLE_FEATURES),
+               bv_default=[BC, BH], priors=priors)
+    write_json(fdir.parent/"bv_priors.json", out)
+    return priors
 
 
 # ============================================================================ fit
@@ -493,6 +587,13 @@ def context(spec):
         train, val, full, _ = loading.load_experimental_data("", str(spec.datasplit_dir), spec.split_type,
                                                              spec.split_idx)
     model = configured_model(spec.frame_averaging_mode)
+    bc, bh, _ = spec.bv_prior
+    if (bc, bh) != (BC, BH):
+        import dataclasses
+        import jax.numpy as jnp
+        p = model.params
+        model.params = dataclasses.replace(p, bv_bc=jnp.asarray([bc], dtype=jnp.asarray(p.bv_bc).dtype),
+                                           bv_bh=jnp.asarray([bh], dtype=jnp.asarray(p.bv_bh).dtype))
     for d in (train, val, full):
         loading.validate_hdx_timepoint_count(d, np.asarray(model.params.timepoints), label=spec.ensemble)
     return features, topology, model, train, val, full
@@ -543,7 +644,7 @@ def run_fit(spec):
     config["effective_settings"]["frame_averaging_mode"] = model.forward[m_key("HDX_peptide")].frame_averaging_mode
     config["moprp_recipe"] = dict(spec=asdict(spec), training_loss="hdx_uptake_sigma_MSE_loss (diag per-peptide "
                                   "precision 1/sigma_p^2, trace-normalised by the loader)", kint_unit="min^-1",
-                                  time_unit="min", bv_fixed=[BC, BH], regulariser_weight=1/spec.maxent_scaling,
+                                  time_unit="min", bv_initial=list(spec.bv_prior), regulariser_weight=1/spec.maxent_scaling,
                                   regulariser=("KL(w||p0_dG) maxent_reverse_KL_logp0_loss, start p0" if spec.arm.startswith("kl_dg_p0")
                                                else "maxent_convexKL_loss KL(uniform||w), start uniform"),
                                   inner_adam_step=settings["inner_step_size"], arm_settings=settings,
@@ -627,14 +728,15 @@ def main():
     mpath = args.output_dir/"manifest.json"
     manifest = json.loads(mpath.read_text()) if mpath.exists() else {}
     if args.phase == "prepare":
-        infos, missing, sig = prepare(args.output_dir)
+        infos, missing, sig, priors = prepare(args.output_dir)
         inputs = [DATA/n for n in ("moprp.dexp", "moprp.weights", "moprp.times", "moprp.seq")]
         inputs += [DATA/"_output"/"MoPrP_segments.txt", TEMPLATE, RECIPE_INPUTS/"recipe_inputs.json"]
         inputs += [RECIPE_INPUTS/f"logp0_{e}.txt" for e in ENSEMBLES]
         inputs += [FEATURES_SRC/f"{p}_{e}.{x}" for e in ENSEMBLES for p, x in (("features", "npz"), ("topology", "json"))]
+        inputs += [SINGLE_FEATURES/"features_AF2_MSAss.npz", SINGLE_FEATURES/"topology_AF2_MSAss.json"]
         manifest.update(created_utc=datetime.now(timezone.utc).isoformat(), git=git_head(),
                         optimization_code_sha256=fitting_code_sha256(), input_sha256={str(p): digest(p) for p in inputs},
-                        ensembles=infos, sparse_map_missing_residues=missing, sigma_pep=sig.tolist(),
+                        ensembles=infos, sparse_map_missing_residues=missing, sigma_pep=sig.tolist(), bv_priors=priors,
                         settings=dict(S_grid=S_GRID, arms=list(ARMS), split_types=list(SPLIT_TYPES),
                                       folds=dict(blocks="q0_common.moprp_splits",
                                                  sequence_cluster_stratified=f"k={N_CLUSTERS}, peptide_disjoint, "

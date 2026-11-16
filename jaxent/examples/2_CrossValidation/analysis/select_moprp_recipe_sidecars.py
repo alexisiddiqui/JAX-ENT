@@ -131,9 +131,10 @@ class Scorer:
         kbar = self.Kr@w
         return self.M@(1-np.exp(-kbar[:, None]*self.T[None]))
 
-    def pred_general(self, w, bc=R.BC, bh=R.BH, mode="rate"):
-        """Peptide uptake for any BV parameters and averaging mode (rate | frame_uptake)."""
-        Kr = self.k[:, None]*np.exp(-(bc*self.h+bh*self.a))
+    def pred_general(self, w, bc=R.BC, bh=R.BH, mode="rate", k=None):
+        """Peptide uptake for any BV parameters, averaging mode (rate | frame_uptake) and k_int (default: the
+        campaign's production-delta k_int)."""
+        Kr = (self.k if k is None else k)[:, None]*np.exp(-(bc*self.h+bh*self.a))
         if mode == "rate":
             U = 1-np.exp(-(Kr@w)[:, None]*self.T[None])
         elif mode == "frame_uptake":
@@ -268,7 +269,15 @@ def history_candidates(history):
             yield kind, thr, state, w
 
 
-def score_variant(sc, spec, arm, st, hist, rows):
+def arm_inputs(spec):
+    """(k_int, initial bc, initial bh) of a spec's arm: its own feature copy and calibrated BV prior."""
+    from jaxent.src.models.HDX.BV.features import BV_input_features
+    k = np.asarray(BV_input_features.load(str(spec.features_dir/f"features_{spec.ensemble}.npz")).k_ints, float)
+    bc, bh, _ = spec.bv_prior
+    return k, bc, bh
+
+
+def score_variant(sc, spec, arm, st, hist, rows, k=None):
     """Averaging / online-BV arms: final + convergence + running_best states scored with each state's own BV
     parameters and averaging mode (no NumPy reference: it solves the rate, fixed-BV objective only).
     replay_rel_err checks the saved train/val data losses."""
@@ -278,7 +287,7 @@ def score_variant(sc, spec, arm, st, hist, rows):
     for kind, thr, state, w in history_candidates(hist):
         mp = state.params.model_parameters[0]
         bc, bh = float(np.ravel(mp.bv_bc)[0]), float(np.ravel(mp.bv_bh)[0])
-        P = sc.pred_general(w, bc, bh, st["frame_averaging_mode"])
+        P = sc.pred_general(w, bc, bh, st["frame_averaging_mode"], k=k)
         r = sc.score(w, spec.split_idx, arm, spec.S, P=P)
         saved = state.losses
         r.update(saved_train=float(np.asarray(saved.train_losses[0])), saved_val=float(np.asarray(saved.val_losses[0])),
@@ -350,11 +359,13 @@ def main():
             st = R.arm_settings(arm)
             baseline = R.is_baseline(arm)
             prior = sc.p0 if is_dg(arm) else np.full(sc.F, 1/sc.F)
+            arm_specs = [s for s in specs if s.arm == arm]
+            k_arm, bc0, bh0 = arm_inputs(arm_specs[0]) if arm_specs else (None, R.BC, R.BH)
             for k in range(len(sc.folds)):
                 base = dict(ensemble=ens, arm=arm, split_idx=k, split=sc.folds[k][0], heldout=sc.folds[k][1])
-                r = sc.score(prior, k, arm, P=sc.pred_general(prior, mode=st["frame_averaging_mode"]))
+                r = sc.score(prior, k, arm, P=sc.pred_general(prior, bc0, bh0, st["frame_averaging_mode"], k=k_arm))
                 rows.append(dict(base, **r, S=0.0, s_index=-1, kind="prior", step=0, threshold=np.nan, run_id="prior",
-                                 bv_bc=R.BC, bv_bh=R.BH))
+                                 bv_bc=bc0, bv_bh=bh0))
                 refrows.append(dict(base, **r, S=0.0, s_index=-1, kind="prior"))
                 for i, S in enumerate(grid[arm] if baseline else ()):
                     w_ref, info = refs[(objective_arm(arm), k, i)]
@@ -371,7 +382,7 @@ def main():
                                    wall_time_seconds=cfg["runtime"]["wall_time_seconds"]))
                 hist = load_optimization_history_from_file(str(spec.history_path))
                 if not baseline:
-                    score_variant(sc, spec, arm, st, hist, rows)
+                    score_variant(sc, spec, arm, st, hist, rows, k=k_arm)
                     continue
                 w_ref = refs[(objective_arm(arm), spec.split_idx, spec.s_index)][0]
                 base = dict(ensemble=ens, arm=arm, split_idx=spec.split_idx, split=sc.folds[spec.split_idx][0],
