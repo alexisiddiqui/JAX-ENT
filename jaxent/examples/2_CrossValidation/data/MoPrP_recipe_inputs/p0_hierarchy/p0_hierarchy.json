@@ -1,0 +1,341 @@
+{
+  "description": "Hierarchical dG-derived MaxEnt references p0 for MoPrP (replaces the region-based study p0, 2026-11-18).",
+  "level_names": [
+    "PUF1-type",
+    "PUF2-type",
+    "global"
+  ],
+  "level_segments": [
+    [
+      "127-132",
+      "133-148",
+      "197-204",
+      "197-206",
+      "217-223"
+    ],
+    [
+      "149-153",
+      "154-167",
+      "155-162"
+    ],
+    [
+      "205-212"
+    ]
+  ],
+  "level_targets": [
+    0.02543233007396593,
+    0.0059478566948813925,
+    0.0003087281868834624
+  ],
+  "q_open_threshold": 0.7,
+  "study_sha256": {
+    "dg/d0_common.py": "d85ff11e00fafa244e1cde4157f3e56ae7ca54ad9dc40a8bedb52132e3ce26d5",
+    "dg/d2a_Q.npz": "53a6eee897998e274d6b10e8eef8d45b2c46d42d43d15b767c93445289d0b046",
+    "gci2/c0_common.py": "426db4f2b82c278fd80173d41c08ba01e48d082f16961fb1b1c800637bc187d6"
+  },
+  "built_utc": "2026-11-18T15:34:20.850874+00:00",
+  "variants": {
+    "hierC": {
+      "AF2_MSAss": {
+        "constraints": [
+          "PUF1-type",
+          "PUF2-type",
+          "global"
+        ],
+        "dropped": [],
+        "targets": [
+          0.02543233007396593,
+          0.0059478566948813925,
+          0.0003087281868834624
+        ],
+        "lam": [
+          -2.217780324990606,
+          0.7341926482993802,
+          -3.860535021895947
+        ],
+        "achieved": [
+          0.02543233007401087,
+          0.005947856694927252,
+          0.00030872818692958333
+        ],
+        "feasibility_margin": 0.005937080516989658,
+        "open_frames_by_state": {
+          "PUF1-type": {
+            "PUF1": 72,
+            "PUF2": 10,
+            "PUF3": 11,
+            "unfolded": 15
+          },
+          "PUF2-type": {
+            "PUF2": 10,
+            "PUF3": 11,
+            "unfolded": 15
+          },
+          "global": {
+            "PUF3": 11,
+            "unfolded": 15
+          }
+        },
+        "p0_populations": {
+          "Folded": 0.9745676699259895,
+          "PUF1": 0.0194844733790836,
+          "PUF2": 0.005639128507997669,
+          "PUF3": 0.00013061577139328526,
+          "unfolded": 0.00017811241553629812,
+          "PUF2-like": 0.0
+        },
+        "p0_recovery_state_target": 98.24309049252174,
+        "p0_recovery_cumulative_target": 99.11623962143004,
+        "p0_ESS": 0.8225814680312127,
+        "p0_n_zero": 0
+      },
+      "AF2_filtered": {
+        "constraints": [
+          "PUF1-type",
+          "PUF2-type"
+        ],
+        "dropped": [
+          "global"
+        ],
+        "targets": [
+          0.02543233007396593,
+          0.0059478566948813925
+        ],
+        "lam": [
+          -2.052297332558668,
+          0.7004826729122152
+        ],
+        "achieved": [
+          0.025432330073981345,
+          0.005947856694881295
+        ],
+        "feasibility_margin": 0.14760964681124636,
+        "open_frames_by_state": {
+          "PUF1-type": {
+            "PUF1": 66,
+            "PUF2": 9,
+            "PUF2-like": 1
+          },
+          "PUF2-type": {
+            "PUF2": 9,
+            "PUF2-like": 1
+          },
+          "global": {}
+        },
+        "p0_populations": {
+          "Folded": 0.9745676699260186,
+          "PUF1": 0.019484473379100073,
+          "PUF2": 0.005353071025393166,
+          "PUF3": 0.0,
+          "unfolded": 0.0,
+          "PUF2-like": 0.0005947856694881296
+        },
+        "p0_recovery_state_target": 97.88923722280695,
+        "p0_recovery_cumulative_target": 97.86823504205917,
+        "p0_ESS": 0.8891488692703959,
+        "p0_n_zero": 0
+      }
+    },
+    "hierB": {
+      "AF2_MSAss": {
+        "constraints": [
+          "PUF1-type",
+          "PUF2-type",
+          "global"
+        ],
+        "dropped": [],
+        "targets": [
+          0.02543233007396593,
+          0.0059478566948813925,
+          0.0003087281868834624
+        ],
+        "lam": [
+          -2.2177803249906067,
+          0.1464059833972608,
+          -2.905023577017775
+        ],
+        "achieved": [
+          0.02543233007396594,
+          0.005947856694881442,
+          0.0003087281868835148
+        ],
+        "feasibility_margin": 0.008575782968985063,
+        "open_frames_by_state": {
+          "PUF1-type": {
+            "PUF1": 72,
+            "PUF2": 10,
+            "PUF3": 11,
+            "unfolded": 15
+          },
+          "PUF2-type": {
+            "PUF2": 10,
+            "PUF3": 11,
+            "unfolded": 15
+          },
+          "global": {
+            "PUF3": 3,
+            "unfolded": 15
+          }
+        },
+        "p0_populations": {
+          "Folded": 0.9745676699260346,
+          "PUF1": 0.019484473379084502,
+          "PUF2": 0.0031328491711099596,
+          "PUF3": 0.002557734034701887,
+          "unfolded": 0.0002572734890695957,
+          "PUF2-like": 0.0
+        },
+        "p0_recovery_state_target": 95.83243162271721,
+        "p0_recovery_cumulative_target": 96.07258152046292,
+        "p0_ESS": 0.8230593499496466,
+        "p0_n_zero": 0
+      },
+      "AF2_filtered": {
+        "constraints": [
+          "PUF1-type",
+          "PUF2-type"
+        ],
+        "dropped": [
+          "global"
+        ],
+        "targets": [
+          0.02543233007396593,
+          0.0059478566948813925
+        ],
+        "lam": [
+          -2.052297332558668,
+          0.7004826729122152
+        ],
+        "achieved": [
+          0.025432330073981345,
+          0.005947856694881295
+        ],
+        "feasibility_margin": 0.14760964681124636,
+        "open_frames_by_state": {
+          "PUF1-type": {
+            "PUF1": 66,
+            "PUF2": 9,
+            "PUF2-like": 1
+          },
+          "PUF2-type": {
+            "PUF2": 9,
+            "PUF2-like": 1
+          },
+          "global": {}
+        },
+        "p0_populations": {
+          "Folded": 0.9745676699260186,
+          "PUF1": 0.019484473379100073,
+          "PUF2": 0.005353071025393166,
+          "PUF3": 0.0,
+          "unfolded": 0.0,
+          "PUF2-like": 0.0005947856694881296
+        },
+        "p0_recovery_state_target": 97.88923722280695,
+        "p0_recovery_cumulative_target": 97.86823504205917,
+        "p0_ESS": 0.8891488692703959,
+        "p0_n_zero": 0
+      }
+    },
+    "hierQ70": {
+      "AF2_MSAss": {
+        "constraints": [
+          "PUF1-type",
+          "PUF2-type",
+          "global"
+        ],
+        "dropped": [],
+        "targets": [
+          0.02543233007396593,
+          0.0059478566948813925,
+          0.0003087281868834624
+        ],
+        "lam": [
+          -0.8884728952443244,
+          -1.8589275861288537,
+          -1.3209034725529853
+        ],
+        "achieved": [
+          0.025432330073970513,
+          0.005947856694886046,
+          0.0003087281868881386
+        ],
+        "feasibility_margin": 0.0192955116802164,
+        "open_frames_by_state": {
+          "PUF1-type": {
+            "PUF1": 32,
+            "PUF2": 10,
+            "PUF3": 11,
+            "unfolded": 15
+          },
+          "PUF2-type": {
+            "PUF1": 13,
+            "PUF2": 8,
+            "PUF3": 11,
+            "unfolded": 15
+          },
+          "global": {
+            "unfolded": 8
+          }
+        },
+        "p0_populations": {
+          "Folded": 0.8843299227106565,
+          "PUF1": 0.10974626596578214,
+          "PUF2": 0.0030124084406742808,
+          "PUF3": 0.001590523425332743,
+          "unfolded": 0.0013208794575544295,
+          "PUF2-like": 0.0
+        },
+        "p0_recovery_state_target": 84.2294031721167,
+        "p0_recovery_cumulative_target": 83.2674584290954,
+        "p0_ESS": 0.9019265831367601,
+        "p0_n_zero": 0
+      },
+      "AF2_filtered": {
+        "constraints": [
+          "PUF1-type",
+          "PUF2-type"
+        ],
+        "dropped": [
+          "global"
+        ],
+        "targets": [
+          0.02543233007396593,
+          0.0059478566948813925
+        ],
+        "lam": [
+          -0.9483924705256027,
+          -0.4064284185697762
+        ],
+        "achieved": [
+          0.025432330073965927,
+          0.005947856694881392
+        ],
+        "feasibility_margin": 0.2703571224946088,
+        "open_frames_by_state": {
+          "PUF1-type": {
+            "PUF1": 26,
+            "PUF2": 9
+          },
+          "PUF2-type": {
+            "PUF1": 4,
+            "PUF2": 7
+          },
+          "global": {}
+        },
+        "p0_populations": {
+          "Folded": 0.8886380474164275,
+          "PUF1": 0.10385740230227117,
+          "PUF2": 0.005408705829848232,
+          "PUF3": 0.0,
+          "unfolded": 0.0,
+          "PUF2-like": 0.0020958444514538378
+        },
+        "p0_recovery_state_target": 85.16165591401098,
+        "p0_recovery_cumulative_target": 84.0353419403558,
+        "p0_ESS": 0.9701311822068468,
+        "p0_n_zero": 0
+      }
+    }
+  }
+}

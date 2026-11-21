@@ -94,7 +94,7 @@ TEMPLATE = (HERE/"_moprp_policy_sidecars_rate_fresh_20261023/sequence_cluster/"
 DEFAULT_OUTPUT = HERE/"_moprp_recipe_sidecars_20261106"
 ENSEMBLES = ("AF2_MSAss", "AF2_filtered")
 ARMS = ("maxent_uniform", "kl_dg_p0", "kl_dg_p0_adam0.1")
-ARM_INNER_STEP = {"kl_dg_p0_adam0.1": 0.1}   # OptimizationConfig.inner_step_size per arm (default 1.0)
+ARM_INNER_STEP = {"kl_dg_p0_adam0.1": 0.1, "kl_u_adam0.1": 0.1, "kl_dgL_u_adam0.1": 0.1}   # OptimizationConfig.inner_step_size per arm (default 1.0)
 # Averaging / online-BV variants of the recipe arm (2026-11-14), named <recipe>_<tag>:
 #   frameuptake   frame_averaging_mode="frame_uptake" (BV fixed)
 #   bvfree        bv_bc, bv_bh trainable, no penalty
@@ -119,7 +119,75 @@ CAL_MODES = {"rate": "rate", "frameuptake": "frame_uptake"}
 CAL_LAMBDAS = (0.01, 0.1)
 CAL_ARMS = tuple(f"{RECIPE_ARM}_cal-{src}-{ap}-{mt}" + ("" if lam is None else f"_bvL2_{lam:g}")
                  for src in CAL_SOURCES for ap in CAL_APPROACHES for mt in CAL_MODES for lam in (None, *CAL_LAMBDAS))
-ALL_ARMS = ARMS + EXTRA_ARMS + CAL_ARMS
+# Start-point arms on the stage-1 single-structure priors (2026-11-17), named <base>_cal-single-<approach>-<mode>
+# (RW only).  The recipe arm is regulariser KL(w || p0), start p0; these start at uniform weights:
+#   kl_u_adam0.1      KL(w || uniform)/S  (maxent_reverse_KL_logp0_loss with log p0 = -log N)
+#   kl_dgL_u_adam0.1  [KL(w || uniform) - lambda . <O>_w]/S, the p0 MaxEnt Lagrangian with its multipliers lambda
+#                     fixed (common.losses.maxent_reverse_KL_lagrangian_loss; equals KL(w || p0) + const, so the
+#                     same objective as the recipe arm, entered from uniform instead of p0)
+START_BASES = {RECIPE_ARM: dict(regulariser="p0", start="p0"),
+               "kl_u_adam0.1": dict(regulariser="uniform", start="uniform"),
+               "kl_dgL_u_adam0.1": dict(regulariser="lagrangian", start="uniform")}
+START_ARMS = tuple(f"{base}_cal-single-{ap}-{mt}" for base in START_BASES if base != RECIPE_ARM
+                   for ap in CAL_APPROACHES for mt in CAL_MODES)
+# Stage 2b (2026-11-18): frame-uptake averaging + offset, ensemble-calibrated prior, the three start/regulariser
+# variants above, each RW only and RW + online BV with an L1 or L2 penalty (weight 0.1 or 1) centred on the
+# calibrated bc/bh, named <base>_cal-ens-offset-frameuptake[_bvL<1|2>_<l>]
+FU_BV = ("", *(f"_bv{fn}_{lam:g}" for fn in ("L1", "L2") for lam in (0.1, 1.0)))
+FU_ARMS = tuple(f"{base}_cal-ens-offset-frameuptake{bv}" for base in START_BASES for bv in FU_BV)
+# Hierarchical dG p0 variants (2026-11-18; data/build_moprp_p0_hierarchy.py, tracked in
+# data/MoPrP_recipe_inputs/p0_hierarchy/<variant>/): segments typed PUF1 / PUF2 / global with cumulative opening.
+#   hierC (cluster-rule features, PUF3 at the global level; label-equivalent), hierB (PUF3 at level 2),
+#   hierQ70 (native-contact Q_seg < 0.7).  Arms, frame-uptake + offset (ensemble prior), RW only:
+#   kl_<v>_p0_adam0.1   KL(w || p0_v), start p0_v       kl_<v>L_u_adam0.1   p0_v Lagrangian (lambda fixed), start uniform
+P0_VARIANTS = ("hierC", "hierB", "hierQ70")
+P0_HIERARCHY = EXPERIMENT/"data"/"MoPrP_recipe_inputs"/"p0_hierarchy"
+for _v in P0_VARIANTS:
+    START_BASES[f"kl_{_v}_p0_adam0.1"] = dict(regulariser="p0", start="p0", p0_variant=_v)
+    START_BASES[f"kl_{_v}L_u_adam0.1"] = dict(regulariser="lagrangian", start="uniform", p0_variant=_v)
+    ARM_INNER_STEP[f"kl_{_v}_p0_adam0.1"] = ARM_INNER_STEP[f"kl_{_v}L_u_adam0.1"] = 0.1
+HIER_ARMS = tuple(f"{b}_cal-ens-offset-frameuptake" for v in P0_VARIANTS for b in (f"kl_{v}_p0_adam0.1", f"kl_{v}L_u_adam0.1"))
+# Fixed-shell arms (2026-11-19): KL(w || p0_v), start p0_v, with the p0 level constraints held EXACTLY during the fit.
+# The nested level indicators split the frames into shells (closed | PUF1-only | PUF2-type | global); holding
+# <O>_w = t is the same as fixing each shell's total weight at its p0 mass, so only the weights within a shell are
+# fitted (OptaxOptimizer frame_group_ids / frame_group_masses: within-shell gradient, then a minimum-KL retraction
+# onto the shell masses after every step, i.e. the multipliers re-solved each step).  Named kl_<v>fix_p0_adam0.1.
+for _v in P0_VARIANTS:
+    START_BASES[f"kl_{_v}fix_p0_adam0.1"] = dict(regulariser="p0", start="p0", p0_variant=_v, fixed_shells=True)
+    ARM_INNER_STEP[f"kl_{_v}fix_p0_adam0.1"] = 0.1
+FIX_ARMS = tuple(f"kl_{v}fix_p0_adam0.1_cal-ens-offset-frameuptake" for v in P0_VARIANTS)
+# Peptide-exclusion arms (2026-11-20): an arm name ending in _x<tag> drops the peptides of EXCLUDE[tag] from the
+# training AND validation data of every fold (and from the fold's regulariser scale S_p).  xa2C: 60-74 and 68-75
+# (mouse 182-197, alpha2 C-terminal half + alpha2-alpha3 loop), out of distribution for the forward model at pH 4
+# (analysis/diagnose_moprp_peptide_push.py; docs/moprp_bv_prior_20261116 section 9).
+EXCLUDE = {"xa2C": ("60-74", "68-75")}
+XA2C_ARMS = tuple(f"{b}_cal-ens-offset-frameuptake_xa2C"
+                  for b in (*(f"kl_{v}_p0_adam0.1" for v in P0_VARIANTS), "kl_u_adam0.1"))
+# Soft level-restraint arms (2026-11-20): the p0 level constraints enter as measured free energies with errors
+# instead of exact constraints.  m_k = <O_k>_w (O_k: variant v's cumulative level indicator), dG_k = -RT logit(m_k),
+# restraint sum_k (dG_k - dG_k*)^2 / (2 sigma_k^2) (common.losses.level_logit_gaussian_loss) with
+#   dG_k* = -RT logit(t_k), t_k the level target used for p0_v (p0_hierarchy.json, Moulick 2015 Table 1 segments),
+#   sigma_k = the paper's measured dG_op errors: PUF1 +-0.2, PUF2 +-0.5 kcal/mol (user, 2026-11-20); the global
+#   level (no measured error) is left out of the restraint (user, 2026-11-20).
+# Slot weight 1/(T sum_p 1/sigma_p^2 over the fold's training peptides): the sigma-MSE data slot is
+# L = (1/2) sum_p W_p sum_t r^2 / (n T) with trace-normalised W, so data slot + this slot = (chi2/2 + restraint)
+# / (T sum 1/sigma^2), i.e. the restraint is a likelihood term on the same scale as chi2/2; S still sweeps the KL.
+# Both pairings, as for the exact constraints (KL(w||p0) from p0 and the p0 Lagrangian from uniform):
+#   kl_<v>soft_p0_adam0.1  KL(w || p0_v) + restraint, start p0_v
+#   kl_<v>soft_u_adam0.1   KL(w || uniform) + restraint, start uniform (the dG levels enter once)
+LEVEL_DG_SIGMA = {"PUF1-type": 0.2, "PUF2-type": 0.5}       # kcal/mol, Moulick et al. 2015 (dG_op 2.2 +- 0.2, 3.1 +- 0.5)
+RT_KCAL = 1.98720425864083e-3*298.15                         # kcal/mol at 25 C (as the study's d0_common.RT)
+for _v in P0_VARIANTS:
+    START_BASES[f"kl_{_v}soft_p0_adam0.1"] = dict(regulariser="p0", start="p0", p0_variant=_v, soft_levels=True)
+    START_BASES[f"kl_{_v}soft_u_adam0.1"] = dict(regulariser="uniform", start="uniform", p0_variant=_v,
+                                                 soft_levels=True)
+    ARM_INNER_STEP[f"kl_{_v}soft_p0_adam0.1"] = ARM_INNER_STEP[f"kl_{_v}soft_u_adam0.1"] = 0.1
+SOFT_ARMS = tuple(f"kl_{v}soft_{r}_adam0.1_cal-ens-offset-frameuptake" for v in P0_VARIANTS for r in ("p0", "u"))
+# Soft restraint + KL(w||uniform) with 60-74 / 68-75 out of training and validation (2026-11-21): can the measured
+# dG levels alone pull the ensemble once the out-of-distribution peptides no longer drive the weights?
+SOFT_XA2C_ARMS = tuple(f"kl_{v}soft_u_adam0.1_cal-ens-offset-frameuptake_xa2C" for v in P0_VARIANTS)
+ALL_ARMS = (ARMS + EXTRA_ARMS + CAL_ARMS + START_ARMS + tuple(a for a in FU_ARMS if a not in CAL_ARMS) + HIER_ARMS
+            + FIX_ARMS + XA2C_ARMS + SOFT_ARMS + SOFT_XA2C_ARMS)
 RECIPE_INPUTS = EXPERIMENT/"data"/"MoPrP_recipe_inputs"   # tracked delta + dG p0 (exported from STUDY)
 SPLIT_TYPES = ("blocks", "sequence_cluster_stratified")
 N_CLUSTERS = 3
@@ -158,6 +226,23 @@ def folds_for(output_dir, split_type, labels=None):
     return [(f["split"], f["heldout"], f["train_rows"], f["val_rows"]) for f in rec]
 
 
+def lagrangian_logp0(lam, O):
+    """log p0 of the uniform-base MaxEnt tilt p0 ∝ exp(lambda.O) (as q0_common.moprp_p0), float64."""
+    from scipy.special import logsumexp
+    z = -np.log(O.shape[1]) + np.asarray(lam, float) @ np.asarray(O, float)
+    return z - logsumexp(z)
+
+
+def load_p0_lagrangian(meta):
+    """Tracked p0 Lagrangian per ensemble: {ens: (lambda (n_s,), indicators O (n_s, n_frames), constraints)}."""
+    out = {}
+    for e in ENSEMBLES:
+        O = np.atleast_2d(np.loadtxt(RECIPE_INPUTS/f"p0_indicators_{e}.txt", dtype=float))
+        m = meta["ensembles"][e]
+        out[e] = (np.asarray(m["p0_lambda"], float), O, m["p0_constraints"])
+    return out
+
+
 def load_recipe_inputs():
     """Tracked delta / dG p0: ({ens: delta}, {ens: logp0}, recipe_inputs.json)."""
     meta = json.loads((RECIPE_INPUTS/"recipe_inputs.json").read_text())
@@ -166,13 +251,40 @@ def load_recipe_inputs():
     return delta, logp0, meta
 
 
+def split_exclusion(arm):
+    """(arm without its _x<tag> suffix, excluded peptide labels)."""
+    stem, sep, tag = arm.rpartition("_")
+    if sep and tag in EXCLUDE:
+        return stem, EXCLUDE[tag]
+    return arm, ()
+
+
+def excluded_rows(arm, labels=None):
+    """dexp row indices of the peptides an arm excludes."""
+    labels = source_data()[3] if labels is None else labels
+    return [labels.index(p) for p in split_exclusion(arm)[1]]
+
+
 def arm_settings(arm):
     """Fitting settings encoded by an arm name (see EXTRA_ARMS)."""
+    arm, excluded = split_exclusion(arm)
+    out = _arm_settings(arm)
+    out["exclude_peptides"] = excluded
+    return out
+
+
+def _arm_settings(arm):
+    dg = arm.startswith("kl_dg_p0")
     out = dict(frame_averaging_mode="rate", inner_step_size=ARM_INNER_STEP.get(arm, 1.0), bv_trainable=False,
-               bv_reg=None, bv_lambda=0.0, bv_prior=None)
-    if arm.startswith(RECIPE_ARM+"_"):
-        tag = arm[len(RECIPE_ARM)+1:]
-        out["inner_step_size"] = ARM_INNER_STEP[RECIPE_ARM]
+               bv_reg=None, bv_lambda=0.0, bv_prior=None, regulariser="p0" if dg else "convexKL_uniform",
+               start="p0" if dg else "uniform", p0_variant=None, fixed_shells=False,
+               soft_levels=False)
+    base = next((b for b in START_BASES if arm.startswith(b+"_")), None)
+    if base is not None:
+        tag = arm[len(base)+1:]
+        out.update(inner_step_size=ARM_INNER_STEP[base], **START_BASES[base])
+        if base != RECIPE_ARM and not tag.startswith("cal-"):
+            raise ValueError(f"unknown arm {arm}")
         if tag.startswith("cal-"):
             cal, _, bv = tag.partition("_")
             _, src, ap, mt = cal.split("-")
@@ -181,7 +293,7 @@ def arm_settings(arm):
             out.update(bv_prior=(src, ap), frame_averaging_mode=CAL_MODES[mt])
             if bv:
                 fn, lam = bv[2:].split("_")
-                if fn != "L2":
+                if fn not in ("L1", "L2"):
                     raise ValueError(f"unknown arm {arm}")
                 out.update(bv_trainable=True, bv_reg=fn, bv_lambda=float(lam))
         elif tag == "frameuptake":
@@ -312,8 +424,18 @@ class RunSpec:
         return self.datasplit_dir/"precision_sigma_floor.npz"
 
     @property
+    def p0_dir(self):
+        """<out>/p0 for the study dG p0, <out>/p0/<variant> for a hierarchical p0 variant."""
+        v = arm_settings(self.arm)["p0_variant"]
+        return Path(self.output_dir)/"p0"/(v or "")
+
+    @property
     def p0_path(self):
-        return Path(self.output_dir)/"p0"/f"logp0_{self.ensemble}.npz"
+        return self.p0_dir/f"logp0_{self.ensemble}.npz"
+
+    @property
+    def lagrangian_path(self):
+        return self.p0_dir/f"lagrangian_{self.ensemble}.npz"
 
 
 def build_specs(output_dir, ensembles=ENSEMBLES, arms=ARMS, splits=None, n_steps=5000, s_subset=None,
@@ -325,8 +447,9 @@ def build_specs(output_dir, ensembles=ENSEMBLES, arms=ARMS, splits=None, n_steps
     specs = []
     for ens in ensembles:
         for arm in arms:
+            drop = excluded_rows(arm, labels)
             for k in splits:
-                tr = folds[k][2]
+                tr = [i for i in folds[k][2] if i not in drop]
                 for i, S in enumerate(S_GRID[arm]):
                     if s_subset is not None and (arm, i) not in s_subset:
                         continue
@@ -371,11 +494,22 @@ def export_inputs():
         if path.exists() and not np.array_equal(np.loadtxt(path, dtype=float), logp0):
             raise SystemExit(f"{path} exists with different values; not overwriting")
         np.savetxt(path, logp0, fmt="%.17g", header=f"log p0 per frame, {ens} ({len(logp0)} frames); {meta['p0_source']}")
+        # the p0 Lagrangian: indicators O (one row per kept constraint; merged segments share one indicator) and
+        # the solved multipliers lambda, with log p0 = lambda.O - log N - log Z checked here
+        ind = dict(np.load(STUDY/"dg"/"d2_indicators.npz"))
+        O = np.array([ind[f"{ens}|{c.split('+')[0]}|A"] for c in info["constraints"]], dtype=float)
+        lam = np.asarray(info["lam"], float)
+        if not np.allclose(lagrangian_logp0(lam, O), logp0, rtol=0, atol=1e-9):
+            raise SystemExit(f"{ens}: exported indicators/lambda do not reproduce log p0")
+        np.savetxt(RECIPE_INPUTS/f"p0_indicators_{ens}.txt", O, fmt="%.17g",
+                   header=f"p0 MaxEnt indicators o_s(frame), {ens}: rows = {info['constraints']}")
         meta["ensembles"][ens] = dict(delta=float(models[f"{ens}|shift_clamp0|matched"]["delta"]), n_frames=len(logp0),
                                       p0_recovery=float(m.recovery(np.exp(logp0))), p0_ESS=float(Q.ess(np.exp(logp0))),
                                       uniform_recovery=float(m.recovery(np.full(m.nF, 1/m.nF))),
                                       p0_constraints=info["constraints"], p0_dropped=info["dropped"],
-                                      p0_n_zero=int(np.sum(np.exp(logp0) == 0)))
+                                      p0_n_zero=int(np.sum(np.exp(logp0) == 0)), p0_lambda=lam.tolist(),
+                                      p0_targets=list(map(float, info["targets"])),
+                                      p0_achieved=list(map(float, info["achieved"])))
     write_json(RECIPE_INPUTS/"recipe_inputs.json", meta)
     print(f"[export-inputs] wrote {RECIPE_INPUTS}", flush=True)
 
@@ -494,6 +628,11 @@ def prepare(out):
         if len(logp0) != np.asarray(feat.heavy_contacts).shape[-1]:
             raise ValueError(f"{ens}: p0 has {len(logp0)} frames, features {np.asarray(feat.heavy_contacts).shape[-1]}")
         np.savez(out/"p0"/f"logp0_{ens}.npz", logp0=logp0, p0=np.exp(logp0))
+        lam, O, cons = load_p0_lagrangian(meta)[ens]
+        if not np.allclose(lagrangian_logp0(lam, O), logp0, rtol=0, atol=1e-9):
+            raise ValueError(f"{ens}: tracked p0 indicators/lambda do not reproduce log p0")
+        np.savez(out/"p0"/f"lagrangian_{ens}.npz", potential=lam @ O, lam=lam, indicators=O,
+                 constraints=np.array(cons), log_Z=float(np.max(lam @ O - logp0)) - np.log(O.shape[1]))
         h = np.asarray(feat.heavy_contacts, float); a = np.asarray(feat.acceptor_contacts, float)
         L0 = BC*h+BH*a
         ref = meta["ensembles"][ens]
@@ -503,6 +642,7 @@ def prepare(out):
         print(f"[prepare] {ens}: delta {delta[ens]:.4f}, clamped cells in study {infos[ens]['frac_cells_clamped_in_study']:.3f}, "
               f"p0 rec {infos[ens]['p0_recovery']:.1f} ESS {infos[ens]['p0_ESS']:.2f}, uniform rec "
               f"{infos[ens]['uniform_recovery']:.1f}", flush=True)
+    write_p0_variants(out)
     priors = calibrated_priors(fdir)
     # --- sparse-map proline check on the copied features
     from jaxent.examples.common import loading
@@ -517,6 +657,28 @@ def prepare(out):
         missing[ens] = {f"{full[i].top.residue_start}-{full[i].top.residue_end}": r for i, r in miss.items()}
     print(f"[prepare] peptide residues absent from features (must be prolines): {missing}", flush=True)
     return infos, missing, sig, priors
+
+
+def write_p0_variants(out):
+    """Hierarchical p0 variants (P0_VARIANTS) -> <out>/p0/<variant>/{logp0,lagrangian}_<ens>.npz; checks that the
+    tracked indicators and multipliers reproduce the tracked log p0."""
+    meta = json.loads((P0_HIERARCHY/"p0_hierarchy.json").read_text())
+    for v in P0_VARIANTS:
+        d = out/"p0"/v
+        d.mkdir(parents=True, exist_ok=True)
+        for ens in ENSEMBLES:
+            logp0 = np.loadtxt(P0_HIERARCHY/v/f"logp0_{ens}.txt", dtype=float)
+            O = np.atleast_2d(np.loadtxt(P0_HIERARCHY/v/f"indicators_{ens}.txt", dtype=float))
+            m = meta["variants"][v][ens]
+            lam = np.asarray(m["lam"], float)
+            if not np.allclose(lagrangian_logp0(lam, O), logp0, rtol=0, atol=1e-9):
+                raise ValueError(f"{v} {ens}: tracked indicators/lambda do not reproduce log p0")
+            np.savez(d/f"logp0_{ens}.npz", logp0=logp0, p0=np.exp(logp0))
+            np.savez(d/f"lagrangian_{ens}.npz", potential=lam @ O, lam=lam, indicators=O,
+                     constraints=np.array(m["constraints"]))
+            print(f"[prepare] p0 {v} {ens}: constraints {m['constraints']}, p0 recovery "
+                  f"{m['p0_recovery_state_target']:.1f} (cumulative target {m['p0_recovery_cumulative_target']:.1f})",
+                  flush=True)
 
 
 def calibrated_priors(fdir):
@@ -594,16 +756,58 @@ def context(spec):
         p = model.params
         model.params = dataclasses.replace(p, bv_bc=jnp.asarray([bc], dtype=jnp.asarray(p.bv_bc).dtype),
                                            bv_bh=jnp.asarray([bh], dtype=jnp.asarray(p.bv_bh).dtype))
+    drop = set(excluded_rows(spec.arm))
+    if drop:
+        train = [d for d in train if int(d.top.fragment_index) not in drop]
+        val = [d for d in val if int(d.top.fragment_index) not in drop]
     for d in (train, val, full):
         loading.validate_hdx_timepoint_count(d, np.asarray(model.params.timepoints), label=spec.ensemble)
     return features, topology, model, train, val, full
+
+
+def soft_level_restraint(spec, train_rows):
+    """Packed target of level_logit_gaussian_loss for a soft-level arm, and its slot weight (see SOFT_ARMS)."""
+    z = np.load(spec.lagrangian_path)
+    O, names = np.atleast_2d(np.asarray(z["indicators"], float)), [str(c) for c in z["constraints"]]
+    meta = json.loads((P0_HIERARCHY/"p0_hierarchy.json").read_text())
+    targets = dict(zip(meta["level_names"], meta["level_targets"]))
+    keep = [k for k, n in enumerate(names) if n in LEVEL_DG_SIGMA]
+    levels = [names[k] for k in keep]
+    t = np.array([targets[n] for n in levels])
+    sig_dG = np.array([LEVEL_DG_SIGMA[n] for n in levels])
+    logit_t = np.log(t)-np.log1p(-t)
+    packed = np.concatenate([O[keep], logit_t[:, None], (sig_dG/RT_KCAL)[:, None]], axis=1)
+    dexp, wts, *_ = source_data()
+    weight = 1.0/(dexp.shape[1]*np.sum(1.0/sigma_pep(wts)[list(train_rows)]**2))
+    return dict(packed=packed, weight=float(weight), levels=levels, targets=t.tolist(),
+                dG_target=(-RT_KCAL*logit_t).tolist(), sigma_dG=sig_dG.tolist(), RT=RT_KCAL)
+
+
+def p0_shells(indicators, logp0):
+    """Shells of nested 0/1 level indicators: {ids (n_frames,), patterns (n_shells, n_levels), masses (p0 mass)}.
+
+    Requires the indicators to be nested (each frame's pattern is 1 for its first j levels), so that the shells number
+    n_levels + 1 and fixing their masses is equivalent to holding every <O_s>_w at its p0 value.
+    """
+    O = np.atleast_2d(np.asarray(indicators, float))
+    if not np.all((O == 0) | (O == 1)) or np.any(np.diff(O, axis=0) > 0):
+        raise ValueError("p0 indicators must be nested 0/1 levels (deeper level open => shallower open)")
+    patterns, ids = np.unique(O.T, axis=0, return_inverse=True)
+    ids = np.asarray(ids).reshape(-1)
+    if len(patterns) != O.shape[0]+1:
+        raise ValueError(f"expected {O.shape[0]+1} shells, found {len(patterns)}")
+    p0 = np.exp(np.asarray(logp0, float) - np.max(logp0)); p0 /= p0.sum()
+    masses = np.bincount(ids, weights=p0, minlength=len(patterns))
+    if not np.allclose(O @ p0, [masses[patterns[:, k] == 1].sum() for k in range(O.shape[0])], atol=1e-12):
+        raise ValueError("shell masses do not reproduce the level expectations")
+    return dict(ids=ids.astype(np.int64), patterns=patterns, masses=masses)
 
 
 def run_fit(spec):
     import jax.numpy as jnp
     from jaxent.examples.common import loading
     from jaxent.examples.common.config import LossConfig, OptimizationConfig
-    from jaxent.examples.common.losses import maxent_reverse_KL_logp0_loss
+    from jaxent.examples.common.losses import maxent_reverse_KL_lagrangian_loss, maxent_reverse_KL_logp0_loss
     from jaxent.examples.common.optimization import create_data_loaders, run_optimization
     from jaxent.src.custom_types.key import m_key
     features, topology, model, train, val, _ = context(spec)
@@ -624,13 +828,33 @@ def run_fit(spec):
                       bv_reg_scaling=settings["bv_lambda"])
     loss = LossConfig(primary_loss="hdx_uptake_sigma_MSE_loss", maxent_scaling=spec.maxent_scaling, **bv)
     extra = {}
-    if spec.arm.startswith("kl_dg_p0"):
-        z = np.load(spec.p0_path)
-        logp0 = np.asarray(z["logp0"], dtype=np.float64)
+    logp0 = np.asarray(np.load(spec.p0_path)["logp0"], dtype=np.float64)
+    if settings["regulariser"] == "p0":
+        extra["frame_regularizer"] = ("maxent_reverse_KL_logp0_loss", maxent_reverse_KL_logp0_loss,
+                                      jnp.asarray(logp0, dtype=jnp.float32), 1.0/spec.maxent_scaling)
+    elif settings["regulariser"] == "uniform":
+        extra["frame_regularizer"] = ("maxent_reverse_KL_logp0_loss (uniform)", maxent_reverse_KL_logp0_loss,
+                                      jnp.full(len(logp0), -np.log(len(logp0)), dtype=jnp.float32),
+                                      1.0/spec.maxent_scaling)
+    elif settings["regulariser"] == "lagrangian":
+        phi = np.asarray(np.load(spec.lagrangian_path)["potential"], dtype=np.float64)   # float64 lambda.O
+        extra["frame_regularizer"] = ("maxent_reverse_KL_lagrangian_loss", maxent_reverse_KL_lagrangian_loss,
+                                      jnp.asarray(phi, dtype=jnp.float32), 1.0/spec.maxent_scaling)
+    shells = None
+    if settings["fixed_shells"]:
+        if settings["start"] != "p0" or settings["regulariser"] != "p0":
+            raise ValueError(f"{spec.arm}: fixed shells need regulariser p0 and start p0")
+        shells = p0_shells(np.load(spec.lagrangian_path)["indicators"], logp0)
+        extra.update(frame_group_ids=shells["ids"], frame_group_masses=shells["masses"])
+    soft = None
+    if settings["soft_levels"]:
+        from jaxent.examples.common.losses import level_logit_gaussian_loss
+        soft = soft_level_restraint(spec, [int(d.top.fragment_index) for d in train])
+        extra["extra_frame_losses"] = [("level_logit_gaussian_loss", level_logit_gaussian_loss,
+                                        jnp.asarray(soft["packed"], dtype=jnp.float32), soft["weight"])]
+    if settings["start"] == "p0":
         p0 = np.exp(logp0 - np.max(logp0)); p0 /= p0.sum()
-        extra = dict(frame_regularizer=("maxent_reverse_KL_logp0_loss", maxent_reverse_KL_logp0_loss,
-                                        jnp.asarray(logp0, dtype=jnp.float32), 1.0/spec.maxent_scaling),
-                     initial_frame_weights=jnp.asarray(p0, dtype=jnp.float32)/jnp.sum(jnp.asarray(p0, dtype=jnp.float32)))
+        extra["initial_frame_weights"] = jnp.asarray(p0, dtype=jnp.float32)/jnp.sum(jnp.asarray(p0, dtype=jnp.float32))
     names = loading.load_sequence_residue_names(str(SEQUENCE))
     t0 = time.time()
     with contextlib.redirect_stdout(io.StringIO()):
@@ -645,8 +869,18 @@ def run_fit(spec):
     config["moprp_recipe"] = dict(spec=asdict(spec), training_loss="hdx_uptake_sigma_MSE_loss (diag per-peptide "
                                   "precision 1/sigma_p^2, trace-normalised by the loader)", kint_unit="min^-1",
                                   time_unit="min", bv_initial=list(spec.bv_prior), regulariser_weight=1/spec.maxent_scaling,
-                                  regulariser=("KL(w||p0_dG) maxent_reverse_KL_logp0_loss, start p0" if spec.arm.startswith("kl_dg_p0")
-                                               else "maxent_convexKL_loss KL(uniform||w), start uniform"),
+                                  regulariser={"p0": "KL(w||p0_dG) maxent_reverse_KL_logp0_loss",
+                                               "uniform": "KL(w||uniform) maxent_reverse_KL_logp0_loss",
+                                               "lagrangian": "KL(w||uniform) - lambda.<O>_w (p0 multipliers fixed) "
+                                                             "maxent_reverse_KL_lagrangian_loss",
+                                               "convexKL_uniform": "maxent_convexKL_loss KL(uniform||w)"}
+                                  [settings["regulariser"]] + f", start {settings['start']}"
+                                  + (", shell masses fixed at p0 (level constraints exact)" if shells else "")
+                                  + (", + soft level restraint (measured dG +- sigma)" if soft else ""),
+                                  fixed_shells=None if shells is None else dict(
+                                      masses=shells["masses"].tolist(), patterns=shells["patterns"].tolist(),
+                                      n_frames=np.bincount(shells["ids"]).tolist()),
+                                  soft_levels=None if soft is None else {k: v for k, v in soft.items() if k != "packed"},
                                   inner_adam_step=settings["inner_step_size"], arm_settings=settings,
                                   fit_seconds=time.time()-t0, code_sha256=digest(Path(__file__)))
     write_json(spec.config_path, config)
@@ -732,6 +966,8 @@ def main():
         inputs = [DATA/n for n in ("moprp.dexp", "moprp.weights", "moprp.times", "moprp.seq")]
         inputs += [DATA/"_output"/"MoPrP_segments.txt", TEMPLATE, RECIPE_INPUTS/"recipe_inputs.json"]
         inputs += [RECIPE_INPUTS/f"logp0_{e}.txt" for e in ENSEMBLES]
+        inputs += [P0_HIERARCHY/"p0_hierarchy.json"] + [P0_HIERARCHY/v/f"{k}_{e}.txt" for v in P0_VARIANTS
+                                                        for k in ("logp0", "indicators") for e in ENSEMBLES]
         inputs += [FEATURES_SRC/f"{p}_{e}.{x}" for e in ENSEMBLES for p, x in (("features", "npz"), ("topology", "json"))]
         inputs += [SINGLE_FEATURES/"features_AF2_MSAss.npz", SINGLE_FEATURES/"topology_AF2_MSAss.json"]
         manifest.update(created_utc=datetime.now(timezone.utc).isoformat(), git=git_head(),

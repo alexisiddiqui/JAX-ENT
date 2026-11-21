@@ -6,6 +6,8 @@ campaign's own inputs and applies the selgci rules per (ensemble, arm, fold):
   candidate set   = prior (S = 0) + pool states, restricted to ESS >= 10 % (selgci q3 convention)
   rule D          = fewest Sidak-flagged held-out |z| (alpha 0.05, n = held-out cells), ties by
                     F = 1/2 sum_heldout z^2 + KL(w || p0_arm)  (p0_arm = uniform | dG p0)
+                  The prior candidate is the S = 0 optimum of the arm's objective: dG p0 also for the fixed-multiplier
+                  Lagrangian arms kl_dgL_u_* (objective KL(w || p0) + const) although they start at uniform.
   rule C          = argmin held-out chi2/cell
 Pools: 'main' = final + all convergence checkpoints (running_best excluded); 'final' = final states only;
 'converged' = final + checkpoints at step >= 100; 'running_best' = running_best states only (reported
@@ -13,7 +15,8 @@ separately, the old sidecar candidate); 'numpy_ref' = exact optimum of the SAME 
 k_int*exp(-delta), no lnPF floor; sigma floor; arm KL) by L-BFGS on the 500 logits (selgci q0 style), i.e. what
 the pipeline should reach; 'published' = selgci q3 picks (clamped b' model, dG p0, KL(w||p0)), arm kl_dg_p0 only.
 z uses the per-peptide pooled sigma (floor 0.0586); GCI T_n/S_n/Q_n on held-out z (diag Sigma, alpha/3 each).
-Recovery = calculate_recovery_percentage vs the MoPrP target (Folded 97.1 / PUF1 2.4 / PUF2 0.5).
+Recovery = calculate_recovery_percentage vs the MoPrP target (Folded 97.1 / PUF1 2.4 / PUF2 0.5); rec_cum = vs the
+cumulative-convention target analysis/state_ratios_cumulative.json (data/build_moprp_p0_hierarchy.py).
 
 Per-run parity (final state vs numpy_ref at the same S): Delta ESS, Delta recovery, KL(w_pipe || w_ref),
 relative objective gap (J(w_pipe) - J(w_ref)) / J(w_ref), J = chi2_train + KL_arm / S, and a replay of the
@@ -67,10 +70,12 @@ def gci_triple(z):
     return {k: g[k] for k in ("T_n", "S_n", "Q_n", "gci_code")}
 
 
-def targets_and_mapping():
+def targets_and_mapping(name="state_ratios.json"):
+    """Recovery target from analysis/<name> (state_ratios.json: two-state dG; state_ratios_cumulative.json:
+    cumulative EX2 convention from the segment dGs, data/build_moprp_p0_hierarchy.py)."""
     from jaxent.examples.common.config import ExperimentConfig
     config = ExperimentConfig.from_yaml(str(EXPERIMENT/"config.yaml"))
-    pops = json.loads((EXPERIMENT/"analysis/state_ratios.json").read_text())["fractional_populations"]
+    pops = json.loads((EXPERIMENT/"analysis"/name).read_text())["fractional_populations"]
     target = {n: pops.get(k, {}).get("fraction", 0.) for n, k in
               [("Folded", "folded"), ("PUF1", "PUF1"), ("PUF2", "PUF2"), ("PUF3", "PUF3"), ("unfolded", "unfolded")]}
     for name in config.scoring.state_mapping.values():
@@ -81,7 +86,7 @@ def targets_and_mapping():
 class Scorer:
     """Campaign inputs for one ensemble; NumPy rate forward verified against the pipeline forward pass."""
 
-    def __init__(self, campaign, ens, split_type="blocks"):
+    def __init__(self, campaign, ens, split_type="blocks", score_exclude=()):
         import jax.numpy as jnp
         from jaxent.examples.common import loading
         from jaxent.examples.common.analysis.clustering import calculate_recovery_percentage
@@ -96,6 +101,7 @@ class Scorer:
             loader = create_data_loaders(full, full, full, self.features, topology, normalize_sparse_map_rows=True,
                                          residue_names=names)
             config, self.target = targets_and_mapping()
+            _, self.target_cum = targets_and_mapping("state_ratios_cumulative.json")
             clusters = loading.load_clustering_results(str(CLUSTERS), config.scoring.ensemble_clustering_map)
         self.state_mapping = config.scoring.state_mapping
         self.assign = np.asarray(clusters[ens]["cluster_assignments"])
@@ -116,6 +122,9 @@ class Scorer:
         self.F = self.Kr.shape[1]
         self.logp0 = np.asarray(np.load(spec.p0_path)["logp0"], float)
         self.p0 = np.exp(self.logp0)
+        self.campaign, self.split_type, self._logp0_arm = campaign, split_type, {}
+        # peptides dropped from scoring for every arm (--score-exclude), on top of an arm's own _x<tag> exclusion
+        self.score_drop = {self.labels.index(p) for tag in score_exclude for p in R.EXCLUDE[tag]}
         self.predict = make_predict(self.model.forward[m_key("HDX_peptide")], self.features)
         self.ens = ens
         for w in (np.full(self.F, 1/self.F), self.p0):
@@ -154,16 +163,51 @@ class Scorer:
         E = self.T[None]*np.exp(-kbar[:, None]*self.T[None])
         return float(np.sum(iv*r**2)/N), ((self.M[rows].T@dP)*E).sum(1)@self.Kr
 
-    def recovery(self, w):
-        return float(self._rec(self.assign, w/w.sum(), self.target, self.state_mapping))
+    def recovery(self, w, cumulative=False):
+        return float(self._rec(self.assign, w/w.sum(), self.target_cum if cumulative else self.target,
+                               self.state_mapping))
+
+    def logp0_for(self, arm):
+        """log p0 of an arm's regulariser (study dG p0, or a hierarchical variant via RunSpec.p0_path)."""
+        if arm not in self._logp0_arm:
+            spec = R.build_specs(self.campaign, ensembles=(self.ens,), arms=(arm,), splits=(0,),
+                                 split_type=self.split_type)[0]
+            self._logp0_arm[arm] = np.asarray(np.load(spec.p0_path)["logp0"], float)
+        return self._logp0_arm[arm]
+
+    def levels_for(self, arm):
+        """Soft-restraint levels of an arm's p0 variant (R.soft_level_restraint), or None without a variant."""
+        if not hasattr(self, "_levels"):
+            self._levels = {}
+        if arm not in self._levels:
+            if R.arm_settings(arm)["p0_variant"] is None:
+                self._levels[arm] = None
+            else:
+                spec = R.build_specs(self.campaign, ensembles=(self.ens,), arms=(arm,), splits=(0,),
+                                     split_type=self.split_type)[0]
+                self._levels[arm] = R.soft_level_restraint(spec, self.folds[0][2])
+        return self._levels[arm]
+
+    def level_dG(self, w, arm):
+        """Opening free energies of the restrained levels at w and the restraint value (NaN without a variant)."""
+        lv = self.levels_for(arm)
+        if lv is None:
+            return dict(dG_PUF1type=np.nan, dG_PUF2type=np.nan, soft_pen=np.nan)
+        P = lv["packed"]
+        m = P[:, :-2] @ w
+        lg = np.log(m)-np.log1p(-m)
+        dG = dict(zip(lv["levels"], -lv["RT"]*lg))
+        return dict(dG_PUF1type=float(dG.get("PUF1-type", np.nan)), dG_PUF2type=float(dG.get("PUF2-type", np.nan)),
+                    soft_pen=float(0.5*np.sum(((lg-P[:, -2])/P[:, -1])**2)))
 
     def pops(self, w):
         return {f"pop_{self.state_mapping.get(i, i)}": float(w[self.assign == i].sum()) for i in range(6)}
 
-    def kls(self, w):
+    def kls(self, w, logp0=None):
+        logp0 = self.logp0 if logp0 is None else logp0
         lw = np.log(np.maximum(w, 1e-300))
         nz = w > 0
-        return dict(KL_w_p0=float(np.sum(w[nz]*(lw[nz]-self.logp0[nz]))),
+        return dict(KL_w_p0=float(np.sum(w[nz]*(lw[nz]-logp0[nz]))),
                     KL_w_u=float(np.sum(w[nz]*(lw[nz]+np.log(self.F)))),
                     KL_u_w=float(np.mean(-np.log(self.F)-lw)))
 
@@ -176,13 +220,16 @@ class Scorer:
 
     def score(self, w, fold, arm, S=0.0, S_p=None, P=None):
         split, held, tr, va = self.folds[fold]
+        drop = self.score_drop | set(R.excluded_rows(arm, self.labels))
+        tr, va = [i for i in tr if i not in drop], [i for i in va if i not in drop]
         P = self.pred(w) if P is None else P
         z = (self.y-P)/self.sig
         zv = z[va]
         tn = t_n(zv.size)
         fl = np.abs(zv) > tn
-        kl = self.kls(w)
-        kl_reg = kl["KL_w_p0"] if is_dg(arm) else kl["KL_u_w"]
+        kl = self.kls(w, self.logp0_for(arm) if is_dg(arm) else None)
+        reg = R.arm_settings(arm)["regulariser"]
+        kl_reg = kl["KL_w_p0"] if is_dg(arm) else kl["KL_w_u"] if reg == "uniform" else kl["KL_u_w"]
         kl_sel = kl["KL_w_p0"] if is_dg(arm) else kl["KL_w_u"]
         chi2_tr = float(np.mean(z[tr]**2))
         out = dict(ESS=float(1/np.sum(w**2)/self.F), chi2_train=chi2_tr, ho_chi2=float(np.mean(zv**2)),
@@ -190,8 +237,12 @@ class Scorer:
                    ho_flagged=";".join(f"{self.labels[va[i]]}({int(fl[i].sum())})" for i in range(len(va)) if fl[i].any()),
                    F=float(0.5*np.sum(zv**2)+kl_sel), KL_reg=kl_reg, KL_sel=kl_sel,
                    J=float(chi2_tr+kl_reg/S) if S > 0 else np.nan, rec=self.recovery(w),
+                   rec_cum=self.recovery(w, cumulative=True),
                    loss_train_replay=self.sigma_loss(P, tr), loss_val_replay=self.sigma_loss(P, va),
-                   **kl, **self.pops(w), **gci_triple(zv))
+                   excluded=";".join(self.labels[i] for i in sorted(drop)),
+                   ex_chi2=float(np.mean(z[sorted(drop)]**2)) if drop else np.nan,
+                   ex_mean_z=float(np.mean(z[sorted(drop)])) if drop else np.nan,
+                   **kl, **self.pops(w), **self.level_dG(w, arm), **gci_triple(zv))
         if S_p and R.is_baseline(arm):
             # slot weights [1, 1/S_p] are renormalised to sum 1 by Simulation.initialise (models/core.py:83)
             kl_pipe = kl_reg if is_dg(arm) else kl_reg_smoothed(w, self.F)
@@ -200,8 +251,9 @@ class Scorer:
 
 
 def is_dg(arm):
-    """kl_dg_p0 and its diagnostic optimiser variants share the objective KL(w || p0_dG)."""
-    return arm.startswith("kl_dg_p0")
+    """Arms whose objective is KL(w || p0_dG): kl_dg_p0 and its variants, and the fixed-multiplier p0 Lagrangian
+    arms kl_dgL_u_* (KL(w || u) - lambda.<O>_w = KL(w || p0) + const; scored as KL(w || p0))."""
+    return R.arm_settings(arm)["regulariser"] in ("p0", "lagrangian")
 
 
 def objective_arm(arm):
@@ -313,6 +365,8 @@ def main():
     ap.add_argument("--ensembles", default=",".join(R.ENSEMBLES))
     ap.add_argument("--split-type", choices=R.SPLIT_TYPES, default="blocks")
     ap.add_argument("--arms", default=",".join(R.ARMS), help=f"available: {','.join(R.ALL_ARMS)}")
+    ap.add_argument("--score-exclude", default="", help=f"exclusion tags ({','.join(R.EXCLUDE)}) dropped from "
+                    "scoring for every arm (an _x<tag> arm always drops its own)")
     ap.add_argument("--tables-only", action="store_true", help="re-run selection/tables/figures from saved CSVs")
     ap.add_argument("--reuse-refs", action="store_true",
                     help="load the NumPy reference optima from a previous run's numpy_ref_weights.npz (float32)")
@@ -333,7 +387,7 @@ def main():
     rows, refrows, parity, timing, conv = [], [], [], [], []
     WREF = {}
     for ens in args.ensembles.split(","):
-        sc = Scorer(args.campaign, ens, args.split_type)
+        sc = Scorer(args.campaign, ens, args.split_type, tuple(t for t in args.score_exclude.split(",") if t))
         t0 = time.time()
         base_arms = sorted({objective_arm(a) for a in arms if R.is_baseline(a)})
         if args.reuse_refs:
@@ -358,7 +412,7 @@ def main():
         for arm in arms:
             st = R.arm_settings(arm)
             baseline = R.is_baseline(arm)
-            prior = sc.p0 if is_dg(arm) else np.full(sc.F, 1/sc.F)
+            prior = np.exp(sc.logp0_for(arm)) if is_dg(arm) else np.full(sc.F, 1/sc.F)
             arm_specs = [s for s in specs if s.arm == arm]
             k_arm, bc0, bh0 = arm_inputs(arm_specs[0]) if arm_specs else (None, R.BC, R.BH)
             for k in range(len(sc.folds)):
