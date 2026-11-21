@@ -51,6 +51,39 @@ def maxent_reverse_KL_logp0_loss(model, log_p0, prediction_index):
     return loss, loss
 
 
+def maxent_reverse_KL_lagrangian_loss(model, potential, prediction_index):
+    """Fixed-multiplier MaxEnt Lagrangian KL(w || uniform) - sum_i w_i phi_i on the frame-weight simplex.
+
+    ``potential`` is the per-frame Lagrangian term phi_i = sum_s lambda_s o_{s,i} (shape ``(n_frames,)``) of a
+    MaxEnt reference p0_i = exp(phi_i) / Z built on the uniform ensemble, with the multipliers lambda held fixed.
+    Since log p0_i = phi_i - log Z, this equals ``maxent_reverse_KL_logp0_loss`` with that p0 minus the constant
+    log Z: the same objective and gradient, written as the uniform KL plus the Lagrangian term.  Compute phi in
+    float64 before casting (opposing large multipliers cancel).  Returns ``(loss, loss)``.
+    """
+    log_w = jax.nn.log_softmax(model.params.frame_weight_logits)
+    w = jnp.exp(log_w)
+    loss = jnp.sum(w * (log_w + jnp.log(log_w.shape[0]))) - jnp.sum(w * jnp.asarray(potential))
+    return loss, loss
+
+
+def level_logit_gaussian_loss(model, packed, prediction_index):
+    """Gaussian restraint on ensemble level populations, in logit (free-energy) space.
+
+    ``packed`` is ``(n_levels, n_frames + 2)``: columns ``[:n_frames]`` are 0/1 level indicators O_k (frame i is
+    open at level k), column ``-2`` the target logit(t_k) and column ``-1`` its standard deviation in logit units.
+    With m_k = sum_i w_i O_{k,i} the loss is sum_k (logit m_k - logit t_k)^2 / (2 sigma_k^2).  For an opening
+    free energy dG_k = -RT logit(m_k), a measured dG_k* +- sigma_dG is the target logit -dG_k*/RT with sigma
+    sigma_dG/RT, so the loss is the Gaussian negative log-likelihood of the measured free energies.  Use as an
+    ``extra_frame_losses`` term of ``run_optimization``; returns ``(loss, loss)``.
+    """
+    packed = jnp.asarray(packed)
+    w = jax.nn.softmax(model.params.frame_weight_logits)
+    m = packed[:, :-2] @ w
+    z = (jnp.log(m) - jnp.log1p(-m) - packed[:, -2]) / packed[:, -1]
+    loss = 0.5 * jnp.sum(z**2)
+    return loss, loss
+
+
 # Alias for backward compatibility with example scripts
 hdx_uptake_mean_centred_MSE_loss = hdx_uptake_mean_centred_eye_MSE_loss
 hdx_uptake_MSE_loss = hdx_uptake_eye_MSE_loss

@@ -49,3 +49,34 @@ def test_inner_step_size_survives_pytree_roundtrip_and_validates():
     with pytest.raises(ValueError):
         OptaxOptimizer(inner_step_size=0.0)
     assert OptimizationConfig().inner_step_size == 1.0
+
+
+def test_model_step_schedule_constant_by_default_and_cosine_when_set():
+    import optax
+    from jaxent.src.opt.optimiser import model_step_schedule
+
+    assert model_step_schedule(0.1) == 0.1
+    sched = model_step_schedule(0.1, decay_steps=1000, final_fraction=0.0)
+    assert float(sched(0)) == pytest.approx(0.1)
+    assert float(sched(500)) == pytest.approx(0.05, rel=1e-6)
+    assert float(sched(1000)) == pytest.approx(0.0, abs=1e-9)
+    assert float(sched(5000)) == pytest.approx(0.0, abs=1e-9)
+    assert float(model_step_schedule(0.1, 1000, 0.2)(1000)) == pytest.approx(0.02)
+    with pytest.raises(ValueError):
+        model_step_schedule(0.1, 0)
+    with pytest.raises(ValueError):
+        model_step_schedule(0.1, 10, 1.5)
+
+
+def test_model_step_decay_leaves_frame_step_and_survives_roundtrip():
+    # frame-weight step is unchanged by the model-chain decay
+    assert _first_logit_move(learning_rate=1.0, inner_step_size=0.1, model_step_decay_steps=10) == pytest.approx(
+        0.1, rel=1e-3)
+    opt = OptaxOptimizer(inner_step_size=0.1, model_step_decay_steps=500, model_step_decay_final=0.1)
+    children, aux = opt.tree_flatten()
+    back = OptaxOptimizer.tree_unflatten(aux, children)
+    assert (back.model_step_decay_steps, back.model_step_decay_final) == (500, 0.1)
+    aux.pop("model_step_decay_steps"); aux.pop("model_step_decay_final")
+    back = OptaxOptimizer.tree_unflatten(aux, children)
+    assert (back.model_step_decay_steps, back.model_step_decay_final) == (None, 0.0)
+    assert OptimizationConfig().model_step_decay_steps is None

@@ -64,6 +64,93 @@ def project_model_parameters() -> optax.GradientTransformation:
     return optax.GradientTransformation(lambda params: optax.EmptyState(), update_fn)
 
 
+def _check_frame_groups(group_ids, masses):
+    """Validated (int32 group ids (n_frames,), float64 masses (n_groups,)) for fixed frame-group masses."""
+    import numpy as np
+
+    ids = np.asarray(group_ids)
+    m = np.asarray(masses, dtype=np.float64).reshape(-1)
+    if ids.ndim != 1 or not np.issubdtype(ids.dtype, np.integer):
+        raise ValueError("frame_group_ids must be a 1-D integer array (one group per frame)")
+    if ids.min() < 0 or ids.max() >= m.size:
+        raise ValueError(f"frame_group_ids must lie in [0, {m.size})")
+    if np.any(np.bincount(ids, minlength=m.size) == 0):
+        raise ValueError("every frame group must contain at least one frame")
+    if not np.all(m > 0) or abs(m.sum() - 1.0) > 1e-6:
+        raise ValueError("frame_group_masses must be positive and sum to one")
+    return ids.astype(np.int32), m
+
+
+def _segment_logsumexp(x, ids, n):
+    top = jax.ops.segment_max(x, ids, num_segments=n)
+    return top + jnp.log(jax.ops.segment_sum(jnp.exp(x - top[ids]), ids, num_segments=n))
+
+
+def frame_group_log_masses(logits, group_ids, n_groups: int):
+    """log of the softmax(logits) mass in each frame group."""
+    ids = jnp.asarray(group_ids)
+    return _segment_logsumexp(logits, ids, n_groups) - jax.nn.logsumexp(logits)
+
+
+def fixed_frame_group_masses(group_ids, masses) -> tuple[optax.GradientTransformation, optax.GradientTransformation]:
+    """Hold the total frame weight of each group fixed: w_i = m_g(i) * softmax of the logits within group g(i).
+
+    Returns ``(tangent, retract)`` for the frame-weight chain, used as ``[tangent, base optimiser, retract]``:
+
+    * ``tangent`` maps the logit gradient G (taken at feasible logits, where softmax(logits) = w) to the
+      gradient of the within-group parameterisation, G_i - s_i * sum_{j in g(i)} G_j with s = w / m_g(i);
+      for a loss L(w) this is w_i (dL/dw_i - mean_{w, g(i)} dL/dw), so no update moves mass between groups.
+    * ``retract`` maps the updated logits l back onto the constraint set, l_i - logsumexp_{g(i)}(l) + log m_g(i)
+      (the minimum-KL projection onto fixed group masses), removing round-off and base-optimiser drift.
+
+    Every loss that reads ``softmax(frame_weight_logits)`` then sees weights with the fixed group masses.  For
+    nested 0/1 constraint indicators (e.g. cumulative opening levels) the groups are the shells between levels,
+    and fixing their masses is the same as holding the constraint expectations at their targets.
+    """
+    ids_np, m_np = _check_frame_groups(group_ids, masses)
+    n = int(m_np.size)
+    ids = jnp.asarray(ids_np)
+    log_m = jnp.log(jnp.asarray(m_np))
+
+    def _apply(fn, updates, params):
+        if params is None:
+            raise ValueError("fixed_frame_group_masses requires params")
+        return jax.tree_util.tree_map(fn, updates, params)
+
+    def tangent_update(updates, state, params=None):
+        def leaf(g, p):
+            s = jnp.exp(p - _segment_logsumexp(p, ids, n)[ids])
+            return g - s * jax.ops.segment_sum(g, ids, num_segments=n)[ids]
+        return _apply(leaf, updates, params), state
+
+    def retract_update(updates, state, params=None):
+        def leaf(u, p):
+            new = p + u
+            proj = new - _segment_logsumexp(new, ids, n)[ids] + log_m[ids].astype(new.dtype)
+            return proj - p
+        return _apply(leaf, updates, params), state
+
+    init = lambda params: optax.EmptyState()
+    return optax.GradientTransformation(init, tangent_update), optax.GradientTransformation(init, retract_update)
+
+
+def model_step_schedule(inner_step_size: float, decay_steps: int | None = None, final_fraction: float = 0.0):
+    """Base-optimiser step for the model-parameter chain: constant ``inner_step_size``, or a cosine decay from
+    it to ``final_fraction * inner_step_size`` over ``decay_steps`` optimiser updates (then held).
+
+    A decaying step lets non-smooth penalties (e.g. the L1 ``model_params_L1_loss``) settle: with a constant Adam
+    step the parameter keeps oscillating around the kink of |theta - theta_0|.
+    """
+    if decay_steps is None:
+        return float(inner_step_size)
+    if not int(decay_steps) > 0:
+        raise ValueError("model_step_decay_steps must be a positive integer")
+    if not 0.0 <= final_fraction <= 1.0:
+        raise ValueError("model_step_decay_final must be in [0, 1]")
+    return optax.cosine_decay_schedule(init_value=float(inner_step_size), decay_steps=int(decay_steps),
+                                       alpha=float(final_fraction))
+
+
 @register_pytree_node_class
 class OptaxOptimizer:
     learning_rate: float
@@ -95,6 +182,10 @@ class OptaxOptimizer:
         trainable_model_parameters: frozenset[str] | None = None,
         lr_adjustment: bool = True,
         inner_step_size: float = 1.0,
+        model_step_decay_steps: int | None = None,
+        model_step_decay_final: float = 0.0,
+        frame_group_ids: Any = None,      # (n_frames,) ints, e.g. a numpy array
+        frame_group_masses: Any = None,   # (n_groups,) floats
     ):
         """
         Note on step sizes: ``learning_rate`` (and ``model_parameters_lr_scale``) multiply the gradients
@@ -102,10 +193,22 @@ class OptaxOptimizer:
         factor away, so under Adam the per-step parameter move is set by ``inner_step_size`` (the base
         optimiser's own learning rate), i.e. up to ~``inner_step_size`` per frame logit per step.  The
         default 1.0 reproduces the historical behaviour exactly.
+
+        ``model_step_decay_steps`` (default None = constant) cosine-decays the model-parameter chain's base step
+        from ``inner_step_size`` to ``model_step_decay_final * inner_step_size`` over that many updates
+        (:func:`model_step_schedule`); frame weights keep the constant step.
+
+        ``frame_group_ids`` (one group index per frame) with ``frame_group_masses`` (one positive mass per group,
+        summing to one) hold each group's total frame weight fixed throughout the fit
+        (:func:`fixed_frame_group_masses`): only the weights within a group are optimised.  The initial frame
+        weights must already carry those masses (checked in :meth:`initialise`).  Default None = unconstrained.
         """
         if not inner_step_size > 0:
             raise ValueError("inner_step_size must be positive")
         self.inner_step_size = float(inner_step_size)
+        model_step = model_step_schedule(inner_step_size, model_step_decay_steps, model_step_decay_final)
+        self.model_step_decay_steps = None if model_step_decay_steps is None else int(model_step_decay_steps)
+        self.model_step_decay_final = float(model_step_decay_final)
         self.parameter_partition_masks = parameter_partition_masks
         self.clip_value = clip_value
         self.history = OptimizationHistory()
@@ -140,12 +243,24 @@ class OptaxOptimizer:
         frame_chain = []
         if clip_value is not None:
             frame_chain.append(optax.clip(clip_value))
+        self.frame_group_masses = None
+        self._frame_group_ids = None
+        if (frame_group_ids is None) != (frame_group_masses is None):
+            raise ValueError("frame_group_ids and frame_group_masses must be given together")
+        if frame_group_ids is not None:
+            ids_np, m_np = _check_frame_groups(frame_group_ids, frame_group_masses)
+            self.frame_group_masses = tuple(float(x) for x in m_np)
+            self._frame_group_ids = tuple(int(x) for x in ids_np)   # hashable: stored in pytree aux_data
+            tangent, retract = fixed_frame_group_masses(ids_np, m_np)
+            frame_chain.append(tangent)
         frame_chain.append(optax.inject_hyperparams(base_optimizer_fn)(learning_rate=self.inner_step_size))
+        if frame_group_ids is not None:
+            frame_chain.append(retract)
 
         model_chain = []
         if clip_value is not None:
             model_chain.append(optax.clip(clip_value))
-        model_chain.append(optax.inject_hyperparams(base_optimizer_fn)(learning_rate=self.inner_step_size))
+        model_chain.append(optax.inject_hyperparams(base_optimizer_fn)(learning_rate=model_step))
         model_chain.append(project_model_parameters())
 
         other_chain = []
@@ -197,6 +312,10 @@ class OptaxOptimizer:
             "trainable_model_parameters": self.trainable_model_parameters,
             "lr_adjustment": self.lr_adjustment,
             "inner_step_size": self.inner_step_size,
+            "model_step_decay_steps": self.model_step_decay_steps,
+            "model_step_decay_final": self.model_step_decay_final,
+            "frame_group_masses": self.frame_group_masses,
+            "_frame_group_ids": self._frame_group_ids,
             "update_all_models": self.update_all_models,
             "_current_lr": self._current_lr,
             "_current_model_lr": self._current_model_lr,
@@ -219,6 +338,10 @@ class OptaxOptimizer:
         self.trainable_model_parameters = aux_data.get("trainable_model_parameters")
         self.lr_adjustment = aux_data.get("lr_adjustment", True)
         self.inner_step_size = aux_data.get("inner_step_size", 1.0)
+        self.model_step_decay_steps = aux_data.get("model_step_decay_steps")
+        self.model_step_decay_final = aux_data.get("model_step_decay_final", 0.0)
+        self.frame_group_masses = aux_data.get("frame_group_masses")
+        self._frame_group_ids = aux_data.get("_frame_group_ids")
         self.update_all_models = aux_data.get("update_all_models", False)
         self._current_lr = aux_data.get("_current_lr", self.learning_rate)
         self._current_model_lr = aux_data.get(
@@ -247,6 +370,12 @@ class OptaxOptimizer:
     ) -> OptimizationState:
         """Initialize optimization state and pre-compute gradient masks."""
         params = model.params
+        if self.frame_group_masses is not None:
+            got = jnp.exp(frame_group_log_masses(params.frame_weight_logits, jnp.asarray(self._frame_group_ids),
+                                                 len(self.frame_group_masses)))
+            want = jnp.asarray(self.frame_group_masses)
+            if not bool(jnp.all(jnp.abs(got - want) <= 1e-5 + 1e-4 * want)):
+                raise ValueError(f"initial frame weights do not carry the fixed group masses: {got} vs {want}")
         if isinstance(optimisable_funcs, list):
             optimisable_funcs = jnp.array(optimisable_funcs, dtype=jnp.float32)
             optimisable_funcs = jnp.round(optimisable_funcs)

@@ -157,6 +157,11 @@ def run_optimization(
     residue_names: Mapping | None = None,
     allow_missing_residues: bool = False,
     inner_step_size: float = 1.0,
+    model_step_decay_steps: int | None = None,
+    model_step_decay_final: float = 0.0,
+    frame_group_ids=None,
+    frame_group_masses=None,
+    extra_frame_losses: Sequence[tuple[str, JaxEnt_Loss, object, float]] = (),
 ) -> None:
     """Single entry point replacing all ``run_optimise_ISO_TRI_BI_*`` variants.
 
@@ -175,6 +180,14 @@ def run_optimization(
 
     ``normalize_sparse_map_rows``, ``residue_names`` and ``allow_missing_residues``
     are forwarded to :func:`create_data_loaders` and recorded in the saved config.
+
+    ``frame_group_ids`` / ``frame_group_masses`` hold each frame group's total weight fixed during the fit
+    (``OptaxOptimizer``; e.g. the shells of nested p0 constraint levels).  ``initial_frame_weights`` must carry
+    those masses.
+
+    ``extra_frame_losses`` appends loss slots ``(name, loss, target, weight)`` after the regularisation losses: each
+    loss is called as ``loss(model, target, 0)`` and enters the total with slot weight ``weight`` (relative to the
+    data slot's 1, before the usual slot-weight normalisation), e.g. a restraint on level populations.
     """
     run_start = time.time()
     # Apply OptimizationConfig overrides
@@ -191,6 +204,8 @@ def run_optimization(
         forward_model_scaling = opt_config.forward_model_scaling
         model_parameters_lr_scale = opt_config.model_parameters_lr_scale
         inner_step_size = getattr(opt_config, "inner_step_size", 1.0)
+        model_step_decay_steps = getattr(opt_config, "model_step_decay_steps", None)
+        model_step_decay_final = getattr(opt_config, "model_step_decay_final", 0.0)
         if opt_config.convergence_rates is not None:
             convergence = opt_config.convergence_rates
         if opt_config.covariance_matrix_path and cov_matrix is None:
@@ -220,6 +235,12 @@ def run_optimization(
         loss_fn_list.append(reg_loss)
         indexes_list.append(0)
         n_loss_slots += 1
+    for extra_name, extra_loss, _, extra_weight in extra_frame_losses:
+        if not math.isfinite(extra_weight) or extra_weight < 0:
+            raise ValueError(f"extra frame loss {extra_name}: weight must be finite and nonnegative")
+        loss_fn_list.append(extra_loss)
+        indexes_list.append(0)
+        n_loss_slots += 1
 
     # Create data loaders
     loader = create_data_loaders(
@@ -243,10 +264,11 @@ def run_optimization(
     )
     if frame_regularizer is not None:
         _fwd_weights[1] = frame_regularizer[3]
+    _fwd_weights += [float(extra[3]) for extra in extra_frame_losses]
 
     _norm_fns = jnp.ones(n_loss_slots)
     if not loss_config.normalize_bv_reg and n_reg > 0:
-        _norm_fns = _norm_fns.at[-1].set(0.0)
+        _norm_fns = _norm_fns.at[1 + n_reg].set(0.0)   # the last BV regulariser slot
 
     if initial_frame_weights is None:
         initial_weights = jnp.ones(n_frames) / n_frames
@@ -274,6 +296,7 @@ def run_optimization(
         data_targets_list[1] = frame_regularizer[2]
     if loss_config.regularization_losses:
         data_targets_list.append(parameters)
+    data_targets_list += [extra[2] for extra in extra_frame_losses]
 
     # Create simulation
     sim = Simulation(
@@ -304,6 +327,10 @@ def run_optimization(
             trainable_model_parameters=loss_config.trainable_model_parameters,
             lr_adjustment=lr_adjustment,
             inner_step_size=inner_step_size,
+            model_step_decay_steps=model_step_decay_steps,
+            model_step_decay_final=model_step_decay_final,
+            frame_group_ids=frame_group_ids,
+            frame_group_masses=frame_group_masses,
         )
         opt_state = optimizer.initialise(model=sim)
 
@@ -373,6 +400,11 @@ def run_optimization(
                 ),
                 "learning_rate": learning_rate,
                 "inner_step_size": inner_step_size,
+                "model_step_decay_steps": model_step_decay_steps,
+                "model_step_decay_final": model_step_decay_final,
+                "frame_group_masses": (None if frame_group_masses is None
+                                       else [float(x) for x in frame_group_masses]),
+                "extra_frame_losses": [{"name": e[0], "weight": float(e[3])} for e in extra_frame_losses],
                 "optimizer": optimizer_type,
                 "optimize_frame_weights": bool(getattr(loss_config, "optimize_frame_weights", True)),
                 "optimize_bv_params": bool(loss_config.optimize_bv_params),
