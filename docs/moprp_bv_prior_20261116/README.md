@@ -1,4 +1,4 @@
-# MoPrP recipe: fold design, averaging mode, online BV and the BV-prior calibration (2026-11-14 … 2026-11-16)
+# MoPrP recipe: fold design, averaging mode, online BV, BV-prior calibration and the ΔG level information (2026-11-14 … 2026-11-21)
 
 Continues the validated MoPrP recipe ([recovery_gulf_20261103/README.md](../recovery_gulf_20261103/README.md),
 [HANDOFF_20261107.md](../HANDOFF_20261107.md)): BV ln PF shifted by a median-matched δ, **rate** averaging,
@@ -12,6 +12,12 @@ p0 alone 91.7 (AF2_MSAss) / 96.1 (AF2_filtered); uniform weights 73.3 / 80.8.
 
 **Status (2026-11-16):** stage 1 of the BV-prior test is complete; the choice between an offset and a scale prior is
 open (user decision); stage 2 (ensemble-specific calibration, RW and RW+BV) is defined but not run.
+
+**Status (2026-11-21):** forward model = frame-uptake + offset, ensemble-calibrated (section 6). Sections 8–12 cover
+how the ΔG level information enters: exact level constraints (fixed shells, section 8; not a production estimator), the
+peptides that drive the reweighting (section 9), the sensitivity test without them (section 10) and a soft ΔG
+restraint (sections 11–12). Numbers for sections 8–12 are in the text and in each analysis directory's summary CSV;
+[tables.md](tables.md) stops at T8. Open questions: section 13.
 
 ---
 
@@ -131,7 +137,11 @@ Campaign `fitting/jaxENT/_moprp_bv_prior_20261116` (1,584 fits: 2 ensembles × {
 
 Selection criterion (user, 2026-11-16): report held-out fit and recovery side by side; the user chooses.
 
-## 6. Next: stage 2 (defined, not run)
+## 6. Stage 2 (run 2026-11-17/18; tables T5–T8)
+
+Status: stage 2, the start-point test (T6), stage 2b (T7) and the hierarchical p0 variants (T8) have been run; the
+forward model chosen from them is frame-uptake + offset with the ensemble-calibrated prior. The fixed-shell and
+per-peptide work that followed is in sections 8–9. The original stage-2 definition:
 
 Ensemble-specific calibration (uniform weights, mode's own effective PF) of the chosen form, both modes, RW only and
 RW+BV with an L2 penalty centred on the calibrated bc/bh (δ fixed for the offset form), λ ∈ {0.01, 0.1}
@@ -150,6 +160,19 @@ Code (worktree branch `worktree-asyn-recipe-rerun`):
   parameters, so the L2 penalty is centred there.
 - `select_moprp_recipe_sidecars.py` — scores each arm with its own k_int and BV prior.
 - `tables_moprp_bv_prior.py` — regenerates [tables.md](tables.md).
+- `jaxent/src/opt/optimiser.py` (`fixed_frame_group_masses`, `OptaxOptimizer(frame_group_ids=, frame_group_masses=)`),
+  `examples/common/optimization.py` (passes them through), runner `FIX_ARMS` / `p0_shells` — section 8.
+- `analysis/plot_moprp_p0_effect.py`, `analysis/diagnose_moprp_peptide_push.py`,
+  `analysis/render_moprp_peptide_push_structure.py` (system PyMOL via `--pymol-python`) — sections 8–9.
+- Runner peptide exclusion: an arm name ending `_x<tag>` drops `EXCLUDE[tag]` (xa2C: 60-74, 68-75) from every
+  fold's train and validation data and from S_p (`split_exclusion`, `excluded_rows`, `XA2C_ARMS`); selection
+  `--score-exclude <tag>` drops them from scoring for every arm (columns `excluded`, `ex_chi2`, `ex_mean_z`) —
+  section 10; `analysis/plot_moprp_xa2C.py`.
+- Soft restraint: `common.losses.level_logit_gaussian_loss` (+ `jaxent/tests/unit/examples/test_level_logit_gaussian_loss.py`),
+  `run_optimization(extra_frame_losses=[(name, loss, target, weight)])`, runner `SOFT_ARMS`, `SOFT_XA2C_ARMS`,
+  `LEVEL_DG_SIGMA`, `RT_KCAL`, `soft_level_restraint`; selection columns `dG_PUF1type`, `dG_PUF2type`, `soft_pen` for
+  every arm with a p0 variant — sections 11–12; `analysis/plot_moprp_soft.py [--layout soft|xa2C]`.
+- Fixed-shell optimiser tests: `jaxent/tests/modules/optimise/test_fixed_frame_group_masses.py`.
 
 Outputs (untracked, main checkout; symlinked into the worktree):
 
@@ -159,6 +182,11 @@ Outputs (untracked, main checkout; symlinked into the worktree):
 - `fitting/jaxENT/_moprp_bv_calibration_20261115/` — calibration.csv / .json, profiles.png.
 - `fitting/jaxENT/_moprp_bv_prior_20261116/`, `analysis/_moprp_bv_prior_20261116/` — stage 1 fits and selection.
 - `analysis/_moprp_recipe_avgbv_20261114/`, `analysis/_moprp_recipe_seqclu3_20261114/` — section 1–2 selections.
+- Campaign `fitting/jaxENT/_moprp_bv_prior_20261116/` also holds the section 8–12 fits; logs `fit_p0hier*.log`,
+  `fit_p0fix.log`, `fit_xa2C.log`, `fit_soft.log`, `fit_soft_xa2C.log`.
+- `analysis/_moprp_p0_hierarchy_20261118/` (T8, free hierarchical arms), `_moprp_p0_fixed_20261119/` (section 8),
+  `_moprp_peptide_push_20261120/` (section 9: peptides / lopo / checks / offsets CSVs, residuals.npz, figures),
+  `_moprp_xa2C_20261120/` (section 10), `_moprp_soft_20261121/` (section 11), `_moprp_soft_xa2C_20261121/` (section 12).
 
 ```bash
 # repo root (worktree), .venv; PYTHONPATH=$PWD so the worktree's jaxent is imported
@@ -171,3 +199,147 @@ python jaxent/examples/2_CrossValidation/analysis/select_moprp_recipe_sidecars.p
     --output-dir <analysis dir> --arms ...
 python jaxent/examples/2_CrossValidation/analysis/tables_moprp_bv_prior.py
 ```
+
+Sections 8–12 (pass the campaign to selection as the ABSOLUTE main-checkout path: run specs store it, and a relative
+path makes every run look missing):
+
+```bash
+C=/home/alexi/Documents/JAX-ENT/jaxent/examples/2_CrossValidation/fitting/jaxENT/_moprp_bv_prior_20261116
+A=jaxent/examples/2_CrossValidation/analysis
+python jaxent/examples/2_CrossValidation/fitting/jaxENT/run_moprp_recipe_sidecars.py --phase fit --output-dir $C \
+    --arms <FIX_ARMS | XA2C_ARMS | SOFT_ARMS | SOFT_XA2C_ARMS, comma-separated> --jobs 10
+python $A/select_moprp_recipe_sidecars.py --campaign $C --output-dir $A/<dir> --arms ... [--score-exclude xa2C]
+python $A/plot_moprp_p0_effect.py --fixed-run $A/_moprp_p0_fixed_20261119            # section 8
+python $A/diagnose_moprp_peptide_push.py --campaign $C                               # section 9 (LOPO ~20 min)
+python $A/render_moprp_peptide_push_structure.py --campaign $C                       # section 9 structure
+python $A/plot_moprp_xa2C.py                                                         # section 10
+python $A/plot_moprp_soft.py                                                         # section 11
+python $A/plot_moprp_soft.py --run $A/_moprp_soft_xa2C_20261121 --layout xa2C       # section 12
+```
+
+## 8. Fixed level populations during the fit (2026-11-19)
+
+Arms `kl_<v>fix_p0_adam0.1_cal-ens-offset-frameuptake`, v ∈ {hierC, hierB, hierQ70}: KL(w‖p0_v), start p0_v, with
+the p0 level constraints held exactly. The nested level indicators split the frames into shells (closed | PUF1-only |
+PUF2-type | global); fixing each shell's mass at its p0 value is the same as holding ⟨O⟩_w = t, i.e. the partial
+Lagrangian with λ re-solved every step. Library support: `OptaxOptimizer(frame_group_ids=, frame_group_masses=)`
+(within-shell gradient, Adam, minimum-KL retraction; `jaxent/tests/modules/optimise/test_fixed_frame_group_masses.py`).
+Selection: `analysis/_moprp_p0_fixed_20261119/`; figure `p0_effect_fixed_shells.png` (`plot_moprp_p0_effect.py
+--fixed-run`).
+
+- Held-out χ² is no worse than the free fits, slightly better in every cell (hierC MSAss 7.56 vs 7.58, Filtered 7.63
+  vs 7.66); flags unchanged. The free fits' PUF1 push is not needed by the data.
+- Within the shells the fit still moves weight: hierQ70 PUF1 rises (MSAss 11.0 → 14.5 %); in Filtered hierC/B the
+  PUF2-type shell shifts PUF2 → PUF2-like (0.06 → 0.15 %), lowering recovery 97.9 → 97.0; hierB MSAss moves PUF3 → PUF2
+  (recovery 95.8 → 97.2). hierC MSAss keeps the target populations exactly (recovery 98.2).
+- Not a production estimator (user, 2026-11-20): the shell masses are the ΔG level targets, and the recovery
+  targets come from the same ΔGs, so the level populations are an input, not a result (hierC MSAss recovery is
+  98.2 by construction). The arms answer one question only: pinning the ΔG level populations costs no held-out
+  fit, so the uptake data are compatible with them.
+- In the 39 picks that move (KL ≥ 0.01), free and fixed alike, the frame-averaged ln PF of residues 62–74 drops
+  by 0.14–0.30 while every other region gains 0.00–0.10: the within-shell reshuffling opens 182–197 (section 9).
+
+## 9. Which peptides push the reweighting (2026-11-20)
+
+`analysis/diagnose_moprp_peptide_push.py` → `analysis/_moprp_peptide_push_20261120/`: per-peptide residuals at p0 and
+at every rule-D pick, the split of the fit's move into per-peptide pulls, and leave-one-peptide-out (LOPO) NumPy
+refits of the pipeline objective at each pick's S (all-peptide refits reproduce the picks: KL ≤ 2e-5, populations
+within 0.03 points). Structure view: `render_moprp_peptide_push_structure.py` → `structure_peptide_push.png`.
+
+- The move away from p0 is driven by 60-74 and 68-75 (mouse 182–197, α2 C-terminal half and α2–α3 loop): dropping
+  them removes 62–72 % and 46–60 % of KL(w‖p0) in every ensemble × p0 variant × regime. 27-31 contributes 8–25 %.
+  Every other peptide, including all PUF1-type peptides, holds the move back.
+- The model predicts far too little uptake for these two peptides at p0 (z up to +9); one rate shift per peptide
+  removes most of it (ln k +3.3, χ² 428 → 53; +1.8, 139 → 13). The ensemble cannot supply it: for residues 62–74 the
+  frame-averaged ln PF is 3.6 and only 5 % of frames fall below 2.5 (MSAss) / 3.0 (Filtered). Reweighting barely
+  changes any residual.
+- exPfact sets ln PF = 0 for 13 of the 16 residues in 60–75, so the median calibration (PF > 0) never saw the region.
+  The experiment reports the α2 C-terminus destabilised at pH 4 (His186 protonation) and the α2–α3 loop fast with a
+  negligible m-value: local, denaturant-independent opening that the AF2 ensembles barely sample.
+- Why the move lands on PUF1: the frames with the most open α2 C-terminus (lowest 10 % of frame ln PF over residues
+  62–74) are 2 % of Folded frames (6 % Filtered), 19 % (27 %) of PUF1, 50 % (67 %) of PUF2, 73 % of PUF3, 93 % of unfolded
+  and the single Filtered PUF2-like frame. KL(w‖p0) charges for multiplying a state's weight, so the cheapest way to open
+  182–197 is to boost PUF1 (≈ 2 % of p0 mass) rather than the more open but nearly empty PUF3 / unfolded (≈ 0.03 %).
+  In the picks that move, only residues 62–74 open (−0.14 to −0.30 ln); every other region gains 0.00–0.10.
+
+Decisions (user, 2026-11-20):
+1. exPfact ln PF = 0 residues stay excluded from the calibration.
+2. No per-region BV / k_int offsets: fitting them against the same uptake data is circular.
+3. Region 182–197 is treated as out of distribution for the forward model; the single global offset stays, and the
+   partial Lagrangian (the ΔG level constraints in p0) is how information orthogonal to the uptake data enters the fit.
+   No peptide-specific offset arm: "modelled with an offset" means the existing global offset.
+
+Variance sources checked (none used): uptake σ per cell is already in the loss; `median.pfact` carries no spread;
+NMR ln PF (`nmr.csv`, ln PF recomputed with the correct residue's k_int) vs exPfact: mean −0.11, SD 1.3 ln over 23
+residues; calibration residual spread SD 2.9 ln per residue.
+
+## 10. Sensitivity: 60-74 / 68-75 out of training and scoring (2026-11-20)
+
+Arms `<base>_cal-ens-offset-frameuptake_xa2C` for base ∈ {kl_hierC_p0, kl_hierB_p0, kl_hierQ70_p0, kl_u}_adam0.1
+(runner `EXCLUDE` / `XA2C_ARMS`: the peptides leave the train and validation data of every fold and the fold's S_p).
+Selection `analysis/_moprp_xa2C_20261120/` with `--score-exclude xa2C`, so the all-peptide arms are rescored on the same
+12 peptides; `plot_moprp_xa2C.py` → `summary_xa2C.csv`, `xa2C_effect.png`. Saved losses replay to 1.2e-5 (the
+all-peptide arms' "replay error" ≈ 0.3 only reflects their 14-peptide training loss).
+
+- Without the two peptides the picks keep the p0 populations: MSAss hierC PUF1 2.04 % (p0 1.95, all-peptide fit 2.45),
+  hierQ70 10.97 (p0 10.97, fit 12.98); Filtered hierC/B PUF2-like 0.05 % (p0 0.06, fit 0.43), hierQ70 0.18 (fit 1.21).
+  Recovery returns close to p0. The uniform (no ΔG) arm: PUF1 14.2 % (start 14.4, fit 15.6).
+- Held-out χ² on the 12 kept peptides shows no consistent cost: 4 of 6 folds pick the start in both versions; in the
+  two folds that move, MSAss is slightly better without the peptides (−0.06 to −0.14) and Filtered fold 2 (held-out
+  5-31) slightly worse (+0.16 to +0.19). Flags unchanged (±1–2 in one fold).
+- The exclusion picks still reweight (KL(w‖p0) ≈ 0.1, ESS 0.72–0.77) but within states. They predict the dropped
+  peptides as badly as the start (mean z² 18.6–18.9); the all-peptide fits only reach 17.1–17.7.
+
+## 11. Soft ΔG level restraint (2026-11-21)
+
+Arms `kl_<v>soft_<p0|u>_adam0.1_cal-ens-offset-frameuptake` (runner `SOFT_ARMS`; `common.losses.level_logit_gaussian_loss`
+via `run_optimization(extra_frame_losses=)`): restraint Σ_k (ΔG_k(w) − ΔG_k*)²/(2σ_k²), ΔG_k(w) = −RT logit⟨O_k⟩_w,
+centred on the p0 level targets (PUF1-type 2.16, PUF2-type 3.03 kcal/mol) with the paper's measured errors (0.2, 0.5);
+global level left out; slot weight 1/(T Σ 1/σ_p²) puts it on the χ²/2 scale (user decisions, 2026-11-20). Unlike
+fixed shells this is not circular in the user's view: the ΔGs enter as measurements with errors that the uptake data
+can override, nothing is forced. Both
+pairings: KL(w‖p0) from p0, KL(w‖uniform) from uniform; all 14 peptides. Selection `analysis/_moprp_soft_20261121/`
+(13 arms incl. free, fixed, uniform; new columns dG_PUF1type, dG_PUF2type, soft_pen); `plot_moprp_soft.py` →
+`summary_soft.csv`, `soft_effect.png`. Replay ≤ 1.2e-5.
+
+- Soft + KL(w‖p0): level ΔGs at the picks stay within 0.3σ of the measured values (2.10–2.15; 2.95–3.06); held-out χ²
+  matches fixed shells and beats the free fits (MSAss hierC 7.561 / fixed 7.563 / free 7.583; Filtered 7.632 / 7.629 /
+  7.664); recovery between free and fixed (MSAss hierC 97.6; Filtered 97.0). The free fits' main level drift is the
+  PUF2-type level in MSAss (3.03 → 3.65, 1.2σ) and PUF1-type in Filtered (2.16 → 2.01); the restraint removes it at no
+  held-out cost. Within-shell reshuffling stays (Filtered PUF2-like 0.19 %).
+- Soft + KL(w‖uniform): the two measured ΔGs alone do not bring the ensemble to the ΔG levels against the uptake data.
+  Picks: PUF1-type ΔG 1.13 (MSAss) / 1.50 (Filtered) vs 2.16 ± 0.2; recovery 79.7 / 89.4. Across S, MSAss never passes
+  1.65 (ESS 0.16) while held-out χ² rises from 7.83 to ~8.1; Filtered reaches 1.94 with held-out improving to 7.65.
+  In ½χ² units the restraint is ≤ ~20 against a data term of several hundred.
+
+## 12. Soft restraint + KL(w‖uniform) without 60-74 / 68-75 (2026-11-21)
+
+Arms `kl_<v>soft_u_adam0.1_cal-ens-offset-frameuptake_xa2C` (runner `SOFT_XA2C_ARMS`). Selection
+`analysis/_moprp_soft_xa2C_20261121/` with `--score-exclude xa2C` (12 peptides scored for every arm, so the all-peptide
+picks differ slightly from section 11); `plot_moprp_soft.py --layout xa2C` → `summary_xa2C.csv`, `xa2C_effect.png`.
+
+- Rule-D picks move further towards the ΔG levels than with all 14 peptides, but stop short: PUF1-type ΔG 1.45
+  (MSAss) / 1.75 (Filtered) vs 1.15 / 1.56 with all peptides (target 2.16 ± 0.2); PUF2-type 2.35 / 3.01 (3.03 ± 0.5);
+  recovery 85.8 / 93.4 vs 81.1 / 90.7. Held-out χ² on the 12 kept peptides: MSAss 6.09 vs 6.31 with all peptides
+  (p0 start 6.08), Filtered 6.23 vs 6.19.
+- Across S (fold means): Filtered climbs steadily to the measured levels (hierC 2.03–2.09 / 3.12, recovery 97.7) with
+  held-out χ² improving monotonically (6.32 → 6.25). MSAss plateaus at PUF1-type ≈ 1.9 (hierQ70 2.0), PUF2-type 2.7–2.8,
+  recovery ≤ 91.9, with held-out χ² lowest at S ≈ 0.4 (6.18) and rising beyond. With all 14 peptides the same arms
+  plateau at 1.65 (MSAss) with held-out χ² worsening throughout.
+- Rule D stops before the plateau: its tie-break F = held-out ½χ² + KL(w‖uniform) charges for leaving uniform, and
+  the restraint is not part of F.
+
+## 13. Open questions (2026-11-21)
+
+1. Rule-D tie-break for restrained arms: include the restraint, F = held-out ½χ² + KL + restraint, so selection weighs
+   the ΔG likelihood as the fit does (selection only, no refits). Under the current F the soft + KL(w‖uniform) picks
+   stop before the plateau (section 12).
+2. Which arm becomes the recipe. Candidates so far: soft + KL(w‖p0) (section 11) and soft + KL(w‖uniform) without
+   60-74 / 68-75 (section 12); fixed shells are out (section 8).
+3. How to report recovery for arms that use p0: the level targets and the recovery targets come from the same ΔGs, so
+   p0-arm recovery measures how far the data move away from the ΔG prior, not independent recovery.
+4. Soft-restraint centres: the p0 level targets (2.16 / 3.03) were used; the paper's two-state values (2.2 / 3.1) differ
+   by < 0.2σ.
+5. One-off numbers not yet in a project script: the variance-source checks (section 9, last paragraph), the per-state
+   open-α2C table and the regional ln PF changes (section 9 / 8). Computed with scratch scripts.
+

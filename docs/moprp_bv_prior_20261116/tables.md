@@ -118,3 +118,223 @@ Single-structure prior: offset delta -3.2653 (k_int * exp(-delta), bc/bh 0.35/2.
 | AF2_filtered | scale-frameuptake | D | 88.5 ± 4.0 (83.8) | 9.57 | 18.33 | 0.40 | 0.78 | 0 | 9.70 | 18.67 |
 | AF2_filtered | scale-rate | C | 93.3 ± 4.0 (86.0) | 9.57 | 18.83 | 0.59 | 0.38 | 2 | 9.64 | 18.83 |
 | AF2_filtered | scale-rate | D | 93.3 ± 4.0 (86.0) | 9.57 | 18.83 | 0.59 | 0.38 | 2 | 9.64 | 18.83 |
+
+## T5. Stage 2: ensemble-calibrated prior, offset vs scale, RW and RW+BV
+
+Each ensemble x averaging mode calibrated at uniform weights to the measured median (T3, source uniform).  `_bvL2_l` = bc/bh trainable with an L2 penalty of weight l centred on the calibrated bc/bh (offset arms: 0.35/2.0 with k_int * exp(-delta); scale arms: s * (0.35, 2.0)).  Rules D and C on the final pool; bc/bh = median over the fold picks.
+
+| ensemble | arm | rule | recovery | ho_chi2 | flags | ESS | S_median | n_prior_picks | bc | bh | p0_ho_chi2 | p0_flags |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| AF2_MSAss | offset-frameuptake | C | 90.8 ± 2.0 (86.7) | 7.59 | 18.3 | 0.8 | 0.000316 | 2 | 0.35 | 2 | 7.59 | 18.2 |
+| AF2_MSAss | offset-frameuptake | D | 91.6 ± 0.4 (91.0) | 7.59 | 17.7 | 0.828 | 0.0377 | 2 | 0.35 | 2 | 7.59 | 18.2 |
+| AF2_MSAss | offset-frameuptake_bvL2_0.01 | C | 91.7 ± 0.0 (91.6) | 7.57 | 18.2 | 0.839 | 0 | 4 | 0.35 | 2 | 7.59 | 18.2 |
+| AF2_MSAss | offset-frameuptake_bvL2_0.01 | D | 91.7 ± 0.0 (91.6) | 7.58 | 18 | 0.839 | 0 | 4 | 0.35 | 2 | 7.59 | 18.2 |
+| AF2_MSAss | offset-frameuptake_bvL2_0.1 | C | 91.7 ± 0.1 (91.6) | 7.55 | 18.3 | 0.838 | 0.000375 | 3 | 0.351 | 2 | 7.59 | 18.2 |
+| AF2_MSAss | offset-frameuptake_bvL2_0.1 | D | 91.6 ± 0.2 (91.3) | 7.56 | 17.8 | 0.839 | 0.00281 | 3 | 0.351 | 2 | 7.59 | 18.2 |
+| AF2_MSAss | offset-rate | C | 88.9 ± 2.6 (86.0) | 10.1 | 27.2 | 0.772 | 0.0528 | 2 | 0.35 | 2 | 11.4 | 28.8 |
+| AF2_MSAss | offset-rate | D | 90.1 ± 1.3 (88.3) | 10.4 | 25 | 0.823 | 0.00533 | 1 | 0.35 | 2 | 11.4 | 28.8 |
+| AF2_MSAss | offset-rate_bvL2_0.01 | C | 90.9 ± 1.2 (88.7) | 8.58 | 20.7 | 0.775 | 0.00656 | 1 | 0.279 | 2 | 11.4 | 28.8 |
+| AF2_MSAss | offset-rate_bvL2_0.01 | D | 91.0 ± 1.0 (89.0) | 8.69 | 19.3 | 0.761 | 0.013 | 1 | 0.275 | 2 | 11.4 | 28.8 |
+| AF2_MSAss | offset-rate_bvL2_0.1 | C | 91.2 ± 0.6 (90.0) | 8.79 | 21.5 | 0.841 | 0.003 | 1 | 0.281 | 1.99 | 11.4 | 28.8 |
+| AF2_MSAss | offset-rate_bvL2_0.1 | D | 91.2 ± 0.6 (90.2) | 8.94 | 20.2 | 0.836 | 0.00464 | 1 | 0.279 | 1.99 | 11.4 | 28.8 |
+| AF2_MSAss | scale-frameuptake | C | 81.5 ± 5.6 (76.7) | 9.28 | 18.8 | 0.425 | 0.711 | 1 | 0.199 | 1.14 | 9.53 | 18.7 |
+| AF2_MSAss | scale-frameuptake | D | 82.2 ± 6.3 (73.7) | 9.32 | 18 | 0.464 | 0.781 | 1 | 0.199 | 1.14 | 9.53 | 18.7 |
+| AF2_MSAss | scale-frameuptake_bvL2_0.01 | C | 73.4 ± 14.3 (61.3) | 8.6 | 17.7 | 0.387 | 0.562 | 2 | 0.236 | 1.13 | 9.53 | 18.7 |
+| AF2_MSAss | scale-frameuptake_bvL2_0.01 | D | 80.0 ± 13.6 (62.6) | 8.77 | 16.8 | 0.56 | 0.281 | 3 | 0.213 | 1.14 | 9.53 | 18.7 |
+| AF2_MSAss | scale-frameuptake_bvL2_0.1 | C | 73.1 ± 14.9 (57.0) | 8.76 | 18.3 | 0.372 | 0.656 | 2 | 0.226 | 1.14 | 9.53 | 18.7 |
+| AF2_MSAss | scale-frameuptake_bvL2_0.1 | D | 80.1 ± 13.0 (64.1) | 8.85 | 17.3 | 0.541 | 0.281 | 3 | 0.209 | 1.14 | 9.53 | 18.7 |
+| AF2_MSAss | scale-rate | C | 88.7 ± 3.2 (83.5) | 9.06 | 23.3 | 0.665 | 0.163 | 2 | 0.255 | 1.46 | 9.78 | 24.7 |
+| AF2_MSAss | scale-rate | D | 89.5 ± 1.5 (88.1) | 9.34 | 21 | 0.79 | 0.04 | 1 | 0.255 | 1.46 | 9.78 | 24.7 |
+| AF2_MSAss | scale-rate_bvL2_0.01 | C | 91.0 ± 0.9 (89.2) | 9.27 | 21.3 | 0.72 | 0.00619 | 2 | 0.243 | 1.46 | 9.78 | 24.7 |
+| AF2_MSAss | scale-rate_bvL2_0.01 | D | 90.7 ± 0.9 (89.2) | 9.38 | 20.7 | 0.817 | 0.0156 | 2 | 0.245 | 1.46 | 9.78 | 24.7 |
+| AF2_MSAss | scale-rate_bvL2_0.1 | C | 90.1 ± 2.1 (86.3) | 9.23 | 21.8 | 0.741 | 0.011 | 2 | 0.252 | 1.46 | 9.78 | 24.7 |
+| AF2_MSAss | scale-rate_bvL2_0.1 | D | 90.7 ± 1.0 (89.2) | 9.41 | 20.7 | 0.838 | 0.0147 | 2 | 0.244 | 1.46 | 9.78 | 24.7 |
+| AF2_filtered | offset-frameuptake | C | 90.7 ± 5.8 (80.3) | 7.64 | 17.8 | 0.475 | 1.56 | 0 | 0.35 | 2 | 7.72 | 17.3 |
+| AF2_filtered | offset-frameuptake | D | 92.8 ± 6.2 (80.3) | 7.66 | 17.2 | 0.707 | 0.302 | 0 | 0.35 | 2 | 7.72 | 17.3 |
+| AF2_filtered | offset-frameuptake_bvL2_0.01 | C | 96.1 ± 0.0 (96.1) | 7.7 | 17.3 | 0.908 | 0 | 5 | 0.35 | 2 | 7.72 | 17.3 |
+| AF2_filtered | offset-frameuptake_bvL2_0.01 | D | 96.1 ± 0.0 (96.1) | 7.7 | 17.2 | 0.908 | 0 | 5 | 0.35 | 2 | 7.72 | 17.3 |
+| AF2_filtered | offset-frameuptake_bvL2_0.1 | C | 95.9 ± 0.3 (95.5) | 7.67 | 17.3 | 0.907 | 0.000211 | 3 | 0.35 | 2 | 7.72 | 17.3 |
+| AF2_filtered | offset-frameuptake_bvL2_0.1 | D | 96.0 ± 0.3 (95.5) | 7.67 | 17 | 0.907 | 0.000211 | 3 | 0.35 | 2 | 7.72 | 17.3 |
+| AF2_filtered | offset-rate | C | 95.9 ± 0.2 (95.6) | 7.62 | 21.5 | 0.88 | 0.000211 | 3 | 0.35 | 2 | 7.63 | 21.3 |
+| AF2_filtered | offset-rate | D | 96.0 ± 0.2 (95.6) | 7.62 | 21.2 | 0.897 | 0.000211 | 3 | 0.35 | 2 | 7.63 | 21.3 |
+| AF2_filtered | offset-rate_bvL2_0.01 | C | 96.1 ± 0.0 (96.0) | 7.51 | 20.3 | 0.907 | 0 | 5 | 0.35 | 2 | 7.63 | 21.3 |
+| AF2_filtered | offset-rate_bvL2_0.01 | D | 96.1 ± 0.0 (96.0) | 7.51 | 20.3 | 0.907 | 0 | 5 | 0.35 | 2 | 7.63 | 21.3 |
+| AF2_filtered | offset-rate_bvL2_0.1 | C | 95.5 ± 1.5 (92.4) | 7.51 | 20.3 | 0.899 | 0 | 5 | 0.35 | 2 | 7.63 | 21.3 |
+| AF2_filtered | offset-rate_bvL2_0.1 | D | 95.5 ± 1.5 (92.4) | 7.51 | 20.3 | 0.899 | 0 | 5 | 0.35 | 2 | 7.63 | 21.3 |
+| AF2_filtered | scale-frameuptake | C | 86.5 ± 5.1 (78.9) | 9.5 | 18.5 | 0.331 | 0.875 | 0 | 0.198 | 1.13 | 9.63 | 18.3 |
+| AF2_filtered | scale-frameuptake | D | 87.1 ± 6.0 (78.9) | 9.52 | 18.3 | 0.418 | 0.875 | 0 | 0.198 | 1.13 | 9.63 | 18.3 |
+| AF2_filtered | scale-frameuptake_bvL2_0.01 | C | 93.8 ± 5.5 (82.7) | 9.54 | 18.8 | 0.787 | 0 | 4 | 0.198 | 1.13 | 9.63 | 18.3 |
+| AF2_filtered | scale-frameuptake_bvL2_0.01 | D | 96.1 ± 0.0 (96.1) | 9.64 | 18.2 | 0.908 | 0 | 5 | 0.198 | 1.13 | 9.63 | 18.3 |
+| AF2_filtered | scale-frameuptake_bvL2_0.1 | C | 91.8 ± 6.6 (82.9) | 9.51 | 19.2 | 0.663 | 0 | 4 | 0.198 | 1.13 | 9.63 | 18.3 |
+| AF2_filtered | scale-frameuptake_bvL2_0.1 | D | 95.1 ± 2.4 (90.2) | 9.61 | 18.3 | 0.858 | 0 | 5 | 0.198 | 1.13 | 9.63 | 18.3 |
+| AF2_filtered | scale-rate | C | 92.1 ± 4.4 (84.0) | 9.28 | 19.3 | 0.575 | 0.348 | 2 | 0.208 | 1.19 | 9.33 | 19.5 |
+| AF2_filtered | scale-rate | D | 91.6 ± 3.3 (86.1) | 9.34 | 19.2 | 0.593 | 0.369 | 1 | 0.208 | 1.19 | 9.33 | 19.5 |
+| AF2_filtered | scale-rate_bvL2_0.01 | C | 93.9 ± 4.3 (85.3) | 9.32 | 19.5 | 0.745 | 0 | 4 | 0.208 | 1.19 | 9.33 | 19.5 |
+| AF2_filtered | scale-rate_bvL2_0.01 | D | 94.5 ± 3.3 (87.8) | 9.39 | 19 | 0.833 | 0.00281 | 3 | 0.208 | 1.19 | 9.33 | 19.5 |
+| AF2_filtered | scale-rate_bvL2_0.1 | C | 93.7 ± 4.3 (85.3) | 9.31 | 19.5 | 0.721 | 0 | 4 | 0.208 | 1.19 | 9.33 | 19.5 |
+| AF2_filtered | scale-rate_bvL2_0.1 | D | 95.1 ± 1.8 (91.5) | 9.48 | 18.8 | 0.86 | 0.000667 | 3 | 0.208 | 1.19 | 9.33 | 19.5 |
+
+## T6. Stage 1 start point: from p0 vs from uniform (single-structure prior, RW only)
+
+KL(w||p0), start p0 = the stage-1 recipe arms (T4).  Lagrangian, start u = [KL(w||u) - lambda.<O>_w]/S with the p0 MaxEnt multipliers fixed (= KL(w||p0) + const), started at uniform weights.  KL(w||u), start u = no p0 information.  p0_* = the S = 0 candidate: p0 for the first two, uniform for the third.  Reference recoveries: p0 alone 91.7 (MSAss) / 96.1 (Filtered); uniform 73.3 / 80.8.
+
+| ensemble | prior | objective | rule | recovery | ho_chi2 | flags | ESS | S_median | n_prior_picks | p0_ho_chi2 | p0_flags | p0_rec |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| AF2_MSAss | offset-frameuptake | KL(w||p0), start p0 | C | 91.2 ± 2.7 (86.1) | 7.79 | 17.67 | 0.59 | 0.14 | 1 | 7.81 | 17.33 | 91.66 |
+| AF2_MSAss | offset-frameuptake | KL(w||p0), start p0 | D | 91.2 ± 1.2 (88.7) | 7.79 | 17.33 | 0.76 | 0.03 | 2 | 7.81 | 17.33 | 91.66 |
+| AF2_MSAss | offset-frameuptake | KL(w||u), start u | C | 73.2 ± 2.6 (68.4) | 8.02 | 20.67 | 0.82 | 0.07 | 2 | 8.16 | 22.00 | 73.32 |
+| AF2_MSAss | offset-frameuptake | KL(w||u), start u | D | 73.6 ± 2.1 (70.3) | 8.02 | 20.33 | 0.86 | 0.07 | 2 | 8.16 | 22.00 | 73.32 |
+| AF2_MSAss | offset-frameuptake | Lagrangian, start u | C | 91.0 ± 2.7 (86.2) | 7.78 | 17.67 | 0.58 | 0.21 | 1 | 7.81 | 17.33 | 91.66 |
+| AF2_MSAss | offset-frameuptake | Lagrangian, start u | D | 91.4 ± 1.3 (88.9) | 7.79 | 17.33 | 0.74 | 0.09 | 2 | 7.81 | 17.33 | 91.66 |
+| AF2_MSAss | offset-rate | KL(w||p0), start p0 | C | 93.9 ± 0.9 (92.2) | 9.82 | 24.50 | 0.56 | 0.44 | 0 | 16.04 | 39.83 | 91.66 |
+| AF2_MSAss | offset-rate | KL(w||p0), start p0 | D | 93.8 ± 0.9 (92.2) | 9.93 | 24.00 | 0.55 | 0.49 | 0 | 16.04 | 39.83 | 91.66 |
+| AF2_MSAss | offset-rate | KL(w||u), start u | C | 78.5 ± 9.6 (62.6) | 13.08 | 27.33 | 0.47 | 0.87 | 0 | 30.51 | 49.67 | 73.32 |
+| AF2_MSAss | offset-rate | KL(w||u), start u | D | 78.5 ± 9.6 (62.6) | 13.08 | 27.33 | 0.47 | 0.87 | 0 | 30.51 | 49.67 | 73.32 |
+| AF2_MSAss | offset-rate | Lagrangian, start u | C | 93.7 ± 0.5 (92.7) | 9.67 | 24.33 | 0.50 | 0.59 | 0 | 16.04 | 39.83 | 91.66 |
+| AF2_MSAss | offset-rate | Lagrangian, start u | D | 93.7 ± 0.5 (92.7) | 9.72 | 24.00 | 0.50 | 0.59 | 0 | 16.04 | 39.83 | 91.66 |
+| AF2_MSAss | scale-frameuptake | KL(w||p0), start p0 | C | 83.5 ± 4.9 (78.7) | 9.46 | 19.33 | 0.45 | 0.71 | 1 | 9.64 | 18.67 | 91.66 |
+| AF2_MSAss | scale-frameuptake | KL(w||p0), start p0 | D | 84.1 ± 6.1 (75.3) | 9.52 | 18.33 | 0.49 | 0.78 | 1 | 9.64 | 18.67 | 91.66 |
+| AF2_MSAss | scale-frameuptake | KL(w||u), start u | C | 71.1 ± 6.1 (64.3) | 9.42 | 19.67 | 0.62 | 0.73 | 1 | 9.51 | 19.67 | 73.32 |
+| AF2_MSAss | scale-frameuptake | KL(w||u), start u | D | 71.1 ± 6.0 (64.3) | 9.46 | 19.17 | 0.59 | 0.71 | 1 | 9.51 | 19.67 | 73.32 |
+| AF2_MSAss | scale-frameuptake | Lagrangian, start u | C | 83.5 ± 5.1 (78.6) | 9.45 | 19.33 | 0.42 | 0.71 | 0 | 9.64 | 18.67 | 91.66 |
+| AF2_MSAss | scale-frameuptake | Lagrangian, start u | D | 84.3 ± 6.4 (75.2) | 9.52 | 18.33 | 0.47 | 0.78 | 0 | 9.64 | 18.67 | 91.66 |
+| AF2_MSAss | scale-rate | KL(w||p0), start p0 | C | 91.9 ± 0.5 (91.7) | 9.83 | 20.17 | 0.81 | 0.00 | 3 | 9.85 | 20.67 | 91.66 |
+| AF2_MSAss | scale-rate | KL(w||p0), start p0 | D | 92.1 ± 0.5 (91.7) | 9.86 | 20.00 | 0.81 | 0.01 | 2 | 9.85 | 20.67 | 91.66 |
+| AF2_MSAss | scale-rate | KL(w||u), start u | C | 76.5 ± 2.7 (73.4) | 10.75 | 26.33 | 0.67 | 0.41 | 0 | 11.81 | 26.67 | 73.32 |
+| AF2_MSAss | scale-rate | KL(w||u), start u | D | 76.3 ± 2.8 (73.4) | 10.86 | 25.50 | 0.82 | 0.19 | 0 | 11.81 | 26.67 | 73.32 |
+| AF2_MSAss | scale-rate | Lagrangian, start u | C | 92.3 ± 0.6 (91.7) | 9.76 | 19.50 | 0.80 | 0.00 | 2 | 9.85 | 20.67 | 91.66 |
+| AF2_MSAss | scale-rate | Lagrangian, start u | D | 92.3 ± 0.6 (91.7) | 9.81 | 19.33 | 0.80 | 0.01 | 2 | 9.85 | 20.67 | 91.66 |
+| AF2_filtered | offset-frameuptake | KL(w||p0), start p0 | C | 91.1 ± 4.9 (81.8) | 7.77 | 17.83 | 0.46 | 1.33 | 0 | 7.87 | 17.67 | 96.07 |
+| AF2_filtered | offset-frameuptake | KL(w||p0), start p0 | D | 91.9 ± 5.3 (81.8) | 7.79 | 17.33 | 0.58 | 1.04 | 0 | 7.87 | 17.67 | 96.07 |
+| AF2_filtered | offset-frameuptake | KL(w||u), start u | C | 78.7 ± 4.5 (69.6) | 7.80 | 18.33 | 0.64 | 0.21 | 2 | 7.89 | 18.50 | 80.84 |
+| AF2_filtered | offset-frameuptake | KL(w||u), start u | D | 79.9 ± 2.1 (75.7) | 7.82 | 18.00 | 0.75 | 0.09 | 2 | 7.89 | 18.50 | 80.84 |
+| AF2_filtered | offset-frameuptake | Lagrangian, start u | C | 91.1 ± 4.9 (81.8) | 7.77 | 17.83 | 0.46 | 1.33 | 0 | 7.87 | 17.67 | 96.07 |
+| AF2_filtered | offset-frameuptake | Lagrangian, start u | D | 91.9 ± 5.3 (81.8) | 7.79 | 17.33 | 0.58 | 1.04 | 0 | 7.87 | 17.67 | 96.07 |
+| AF2_filtered | offset-rate | KL(w||p0), start p0 | C | 93.9 ± 4.2 (85.7) | 8.48 | 21.33 | 0.67 | 0.00 | 3 | 8.76 | 22.50 | 96.07 |
+| AF2_filtered | offset-rate | KL(w||p0), start p0 | D | 92.6 ± 4.3 (85.7) | 8.48 | 21.00 | 0.54 | 0.28 | 2 | 8.76 | 22.50 | 96.07 |
+| AF2_filtered | offset-rate | KL(w||u), start u | C | 82.5 ± 5.5 (78.2) | 9.94 | 25.83 | 0.74 | 0.00 | 3 | 10.89 | 29.83 | 80.84 |
+| AF2_filtered | offset-rate | KL(w||u), start u | D | 83.4 ± 6.0 (78.2) | 9.95 | 25.50 | 0.61 | 0.21 | 2 | 10.89 | 29.83 | 80.84 |
+| AF2_filtered | offset-rate | Lagrangian, start u | C | 93.9 ± 4.2 (85.7) | 8.48 | 21.33 | 0.67 | 0.00 | 3 | 8.76 | 22.50 | 96.07 |
+| AF2_filtered | offset-rate | Lagrangian, start u | D | 92.6 ± 4.3 (85.7) | 8.48 | 21.00 | 0.54 | 0.28 | 2 | 8.76 | 22.50 | 96.07 |
+| AF2_filtered | scale-frameuptake | KL(w||p0), start p0 | C | 87.1 ± 5.3 (79.4) | 9.56 | 18.50 | 0.33 | 0.87 | 0 | 9.70 | 18.67 | 96.07 |
+| AF2_filtered | scale-frameuptake | KL(w||p0), start p0 | D | 88.5 ± 4.0 (83.8) | 9.57 | 18.33 | 0.40 | 0.78 | 0 | 9.70 | 18.67 | 96.07 |
+| AF2_filtered | scale-frameuptake | KL(w||u), start u | C | 75.9 ± 7.8 (65.1) | 9.51 | 19.00 | 0.47 | 0.87 | 0 | 9.62 | 18.67 | 80.84 |
+| AF2_filtered | scale-frameuptake | KL(w||u), start u | D | 76.6 ± 6.1 (69.3) | 9.53 | 18.33 | 0.59 | 0.66 | 0 | 9.62 | 18.67 | 80.84 |
+| AF2_filtered | scale-frameuptake | Lagrangian, start u | C | 87.1 ± 5.3 (79.4) | 9.56 | 18.50 | 0.33 | 0.87 | 0 | 9.70 | 18.67 | 96.07 |
+| AF2_filtered | scale-frameuptake | Lagrangian, start u | D | 88.8 ± 4.3 (83.8) | 9.57 | 18.33 | 0.41 | 0.78 | 0 | 9.70 | 18.67 | 96.07 |
+| AF2_filtered | scale-rate | KL(w||p0), start p0 | C | 93.3 ± 4.0 (86.0) | 9.57 | 18.83 | 0.59 | 0.38 | 2 | 9.64 | 18.83 | 96.07 |
+| AF2_filtered | scale-rate | KL(w||p0), start p0 | D | 93.3 ± 4.0 (86.0) | 9.57 | 18.83 | 0.59 | 0.38 | 2 | 9.64 | 18.83 | 96.07 |
+| AF2_filtered | scale-rate | KL(w||u), start u | C | 82.0 ± 5.0 (77.1) | 9.67 | 19.67 | 0.72 | 0.07 | 2 | 9.69 | 19.67 | 80.84 |
+| AF2_filtered | scale-rate | KL(w||u), start u | D | 82.0 ± 5.0 (77.1) | 9.67 | 19.67 | 0.72 | 0.07 | 2 | 9.69 | 19.67 | 80.84 |
+| AF2_filtered | scale-rate | Lagrangian, start u | C | 93.3 ± 4.0 (86.0) | 9.57 | 18.83 | 0.59 | 0.38 | 2 | 9.64 | 18.83 | 96.07 |
+| AF2_filtered | scale-rate | Lagrangian, start u | D | 93.3 ± 4.0 (86.0) | 9.57 | 18.83 | 0.59 | 0.38 | 2 | 9.64 | 18.83 | 96.07 |
+
+## T7. Stage 2b: frame-uptake + offset, ensemble-calibrated prior, start point x online BV
+
+Ensemble-calibrated offset (delta -3.126 MSAss / -3.170 Filtered, bc/bh 0.35/2.0), frame_uptake averaging.  Objectives as T6.  bv: RW only = BV fixed; bvL<1|2>_<l> = bc/bh trainable with an L1 / L2 penalty of weight l centred on 0.35/2.0.  Rules D and C on the final pool; bc/bh = median over the fold picks.
+
+| ensemble | objective | bv | rule | recovery | ho_chi2 | flags | ESS | S_median | n_prior_picks | bc | bh | p0_ho_chi2 | p0_flags | p0_rec |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| AF2_MSAss | KL(w||p0), start p0 | RW only | C | 90.8 ± 2.0 (86.7) | 7.59 | 18.3 | 0.8 | 0.000316 | 2 | 0.35 | 2 | 7.59 | 18.2 | 91.7 |
+| AF2_MSAss | KL(w||p0), start p0 | RW only | D | 91.6 ± 0.4 (91.0) | 7.59 | 17.7 | 0.828 | 0.0377 | 2 | 0.35 | 2 | 7.59 | 18.2 | 91.7 |
+| AF2_MSAss | KL(w||p0), start p0 | bvL1_0.1 | C | 90.0 ± 3.4 (85.5) | 7.26 | 17.2 | 0.651 | 0.227 | 2 | 0.352 | 2 | 7.59 | 18.2 | 91.7 |
+| AF2_MSAss | KL(w||p0), start p0 | bvL1_0.1 | D | 90.9 ± 2.9 (85.5) | 7.29 | 16.8 | 0.703 | 0.0277 | 2 | 0.35 | 2 | 7.59 | 18.2 | 91.7 |
+| AF2_MSAss | KL(w||p0), start p0 | bvL1_1 | C | 92.1 ± 1.2 (91.2) | 6.97 | 15.8 | 0.761 | 0.037 | 0 | 0.355 | 1.99 | 7.59 | 18.2 | 91.7 |
+| AF2_MSAss | KL(w||p0), start p0 | bvL1_1 | D | 91.1 ± 2.8 (86.0) | 7.01 | 14.8 | 0.677 | 0.0781 | 0 | 0.355 | 2 | 7.59 | 18.2 | 91.7 |
+| AF2_MSAss | KL(w||p0), start p0 | bvL2_0.1 | C | 91.7 ± 0.1 (91.6) | 7.55 | 18.3 | 0.838 | 0.000375 | 3 | 0.351 | 2 | 7.59 | 18.2 | 91.7 |
+| AF2_MSAss | KL(w||p0), start p0 | bvL2_0.1 | D | 91.6 ± 0.2 (91.3) | 7.56 | 17.8 | 0.839 | 0.00281 | 3 | 0.351 | 2 | 7.59 | 18.2 | 91.7 |
+| AF2_MSAss | KL(w||p0), start p0 | bvL2_1 | C | 91.2 ± 0.8 (90.1) | 7.48 | 17.8 | 0.831 | 0.0158 | 3 | 0.35 | 2 | 7.59 | 18.2 | 91.7 |
+| AF2_MSAss | KL(w||p0), start p0 | bvL2_1 | D | 91.2 ± 0.8 (90.1) | 7.48 | 17.8 | 0.831 | 0.0158 | 3 | 0.35 | 2 | 7.59 | 18.2 | 91.7 |
+| AF2_MSAss | KL(w||u), start u | RW only | C | 72.2 ± 3.6 (65.0) | 7.74 | 20.2 | 0.826 | 0.0005 | 3 | 0.35 | 2 | 7.83 | 20.3 | 73.3 |
+| AF2_MSAss | KL(w||u), start u | RW only | D | 73.2 ± 1.9 (69.7) | 7.75 | 19.7 | 0.841 | 0.0672 | 2 | 0.35 | 2 | 7.83 | 20.3 | 73.3 |
+| AF2_MSAss | KL(w||u), start u | bvL1_0.1 | C | 72.1 ± 2.5 (67.8) | 7.37 | 20 | 0.868 | 0.0683 | 1 | 0.359 | 2 | 7.83 | 20.3 | 73.3 |
+| AF2_MSAss | KL(w||u), start u | bvL1_0.1 | D | 73.5 ± 0.4 (73.3) | 7.4 | 18.5 | 0.995 | 0.00186 | 2 | 0.354 | 2 | 7.83 | 20.3 | 73.3 |
+| AF2_MSAss | KL(w||u), start u | bvL1_1 | C | 73.6 ± 2.0 (70.4) | 7.08 | 17.5 | 0.956 | 0.0658 | 0 | 0.369 | 2 | 7.83 | 20.3 | 73.3 |
+| AF2_MSAss | KL(w||u), start u | bvL1_1 | D | 73.3 ± 1.8 (70.4) | 7.11 | 16.5 | 0.958 | 0.0619 | 0 | 0.36 | 2 | 7.83 | 20.3 | 73.3 |
+| AF2_MSAss | KL(w||u), start u | bvL2_0.1 | C | 71.8 ± 3.6 (64.4) | 7.71 | 19.7 | 0.856 | 0 | 4 | 0.35 | 2 | 7.83 | 20.3 | 73.3 |
+| AF2_MSAss | KL(w||u), start u | bvL2_0.1 | D | 71.8 ± 3.6 (64.4) | 7.71 | 19.7 | 0.856 | 0 | 4 | 0.35 | 2 | 7.83 | 20.3 | 73.3 |
+| AF2_MSAss | KL(w||u), start u | bvL2_1 | C | 72.0 ± 3.4 (64.9) | 7.69 | 20.2 | 0.856 | 0.00375 | 3 | 0.35 | 2 | 7.83 | 20.3 | 73.3 |
+| AF2_MSAss | KL(w||u), start u | bvL2_1 | D | 72.0 ± 2.2 (68.4) | 7.74 | 19.3 | 0.793 | 0.00375 | 3 | 0.35 | 2 | 7.83 | 20.3 | 73.3 |
+| AF2_MSAss | Lagrangian, start u | RW only | C | 91.0 ± 2.2 (86.5) | 7.58 | 18.2 | 0.789 | 0.000316 | 2 | 0.35 | 2 | 7.59 | 18.2 | 91.7 |
+| AF2_MSAss | Lagrangian, start u | RW only | D | 91.8 ± 0.7 (90.5) | 7.59 | 17.5 | 0.808 | 0.0377 | 1 | 0.35 | 2 | 7.59 | 18.2 | 91.7 |
+| AF2_MSAss | Lagrangian, start u | bvL1_0.1 | C | 91.0 ± 3.6 (84.0) | 7.18 | 17 | 0.61 | 0.00688 | 2 | 0.356 | 2 | 7.59 | 18.2 | 91.7 |
+| AF2_MSAss | Lagrangian, start u | bvL1_0.1 | D | 90.6 ± 3.6 (84.0) | 7.2 | 16.2 | 0.592 | 0.125 | 1 | 0.356 | 2 | 7.59 | 18.2 | 91.7 |
+| AF2_MSAss | Lagrangian, start u | bvL1_1 | C | 92.4 ± 0.9 (91.5) | 7.15 | 16.3 | 0.746 | 0.0369 | 1 | 0.354 | 2 | 7.59 | 18.2 | 91.7 |
+| AF2_MSAss | Lagrangian, start u | bvL1_1 | D | 91.3 ± 2.7 (86.1) | 7.22 | 14.7 | 0.66 | 0.117 | 0 | 0.353 | 2 | 7.59 | 18.2 | 91.7 |
+| AF2_MSAss | Lagrangian, start u | bvL2_0.1 | C | 91.8 ± 0.2 (91.7) | 7.58 | 18 | 0.837 | 0 | 5 | 0.35 | 2 | 7.59 | 18.2 | 91.7 |
+| AF2_MSAss | Lagrangian, start u | bvL2_0.1 | D | 91.9 ± 0.3 (91.7) | 7.59 | 17.8 | 0.835 | 0 | 4 | 0.35 | 2 | 7.59 | 18.2 | 91.7 |
+| AF2_MSAss | Lagrangian, start u | bvL2_1 | C | 91.7 ± 0.1 (91.7) | 7.58 | 18.2 | 0.837 | 0 | 5 | 0.35 | 2 | 7.59 | 18.2 | 91.7 |
+| AF2_MSAss | Lagrangian, start u | bvL2_1 | D | 91.9 ± 0.3 (91.7) | 7.59 | 17.8 | 0.835 | 0 | 4 | 0.35 | 2 | 7.59 | 18.2 | 91.7 |
+| AF2_filtered | KL(w||p0), start p0 | RW only | C | 90.7 ± 5.8 (80.3) | 7.64 | 17.8 | 0.475 | 1.56 | 0 | 0.35 | 2 | 7.72 | 17.3 | 96.1 |
+| AF2_filtered | KL(w||p0), start p0 | RW only | D | 92.8 ± 6.2 (80.3) | 7.66 | 17.2 | 0.707 | 0.302 | 0 | 0.35 | 2 | 7.72 | 17.3 | 96.1 |
+| AF2_filtered | KL(w||p0), start p0 | bvL1_0.1 | C | 93.4 ± 6.3 (80.6) | 7.3 | 16.8 | 0.773 | 0.00704 | 2 | 0.36 | 1.99 | 7.72 | 17.3 | 96.1 |
+| AF2_filtered | KL(w||p0), start p0 | bvL1_0.1 | D | 92.6 ± 6.2 (80.6) | 7.37 | 15.8 | 0.708 | 0.0733 | 2 | 0.352 | 1.99 | 7.72 | 17.3 | 96.1 |
+| AF2_filtered | KL(w||p0), start p0 | bvL1_1 | C | 93.6 ± 3.4 (89.1) | 7.23 | 16.7 | 0.674 | 0.516 | 0 | 0.355 | 2.01 | 7.72 | 17.3 | 96.1 |
+| AF2_filtered | KL(w||p0), start p0 | bvL1_1 | D | 93.6 ± 3.3 (89.1) | 7.34 | 15.5 | 0.622 | 0.297 | 0 | 0.35 | 2.01 | 7.72 | 17.3 | 96.1 |
+| AF2_filtered | KL(w||p0), start p0 | bvL2_0.1 | C | 95.9 ± 0.3 (95.5) | 7.67 | 17.3 | 0.907 | 0.000211 | 3 | 0.35 | 2 | 7.72 | 17.3 | 96.1 |
+| AF2_filtered | KL(w||p0), start p0 | bvL2_0.1 | D | 96.0 ± 0.3 (95.5) | 7.67 | 17 | 0.907 | 0.000211 | 3 | 0.35 | 2 | 7.72 | 17.3 | 96.1 |
+| AF2_filtered | KL(w||p0), start p0 | bvL2_1 | C | 94.5 ± 3.7 (86.9) | 7.67 | 17.8 | 0.836 | 0.000889 | 3 | 0.351 | 2 | 7.72 | 17.3 | 96.1 |
+| AF2_filtered | KL(w||p0), start p0 | bvL2_1 | D | 96.0 ± 0.1 (95.9) | 7.69 | 16.7 | 0.907 | 0.000889 | 3 | 0.35 | 2 | 7.72 | 17.3 | 96.1 |
+| AF2_filtered | KL(w||u), start u | RW only | C | 78.7 ± 3.6 (71.6) | 7.65 | 18.5 | 0.689 | 0.158 | 2 | 0.35 | 2 | 7.72 | 18.7 | 80.8 |
+| AF2_filtered | KL(w||u), start u | RW only | D | 78.8 ± 3.7 (71.6) | 7.65 | 18.5 | 0.708 | 0.119 | 2 | 0.35 | 2 | 7.72 | 18.7 | 80.8 |
+| AF2_filtered | KL(w||u), start u | bvL1_0.1 | C | 79.1 ± 4.1 (72.0) | 7.23 | 18.2 | 0.798 | 0.281 | 2 | 0.357 | 2 | 7.72 | 18.7 | 80.8 |
+| AF2_filtered | KL(w||u), start u | bvL1_0.1 | D | 78.8 ± 4.3 (72.0) | 7.25 | 17.2 | 0.691 | 0.302 | 1 | 0.357 | 2 | 7.72 | 18.7 | 80.8 |
+| AF2_filtered | KL(w||u), start u | bvL1_1 | C | 80.7 ± 7.3 (75.2) | 7.13 | 17.3 | 0.671 | 0.4 | 0 | 0.361 | 2 | 7.72 | 18.7 | 80.8 |
+| AF2_filtered | KL(w||u), start u | bvL1_1 | D | 78.8 ± 2.8 (75.2) | 7.16 | 16.2 | 0.825 | 0.147 | 0 | 0.355 | 2 | 7.72 | 18.7 | 80.8 |
+| AF2_filtered | KL(w||u), start u | bvL2_0.1 | C | 80.7 ± 0.4 (80.0) | 7.7 | 18.7 | 0.999 | 0 | 5 | 0.35 | 2 | 7.72 | 18.7 | 80.8 |
+| AF2_filtered | KL(w||u), start u | bvL2_0.1 | D | 80.7 ± 0.4 (80.0) | 7.7 | 18.7 | 0.999 | 0 | 5 | 0.35 | 2 | 7.72 | 18.7 | 80.8 |
+| AF2_filtered | KL(w||u), start u | bvL2_1 | C | 78.0 ± 4.9 (68.9) | 7.68 | 19 | 0.831 | 0.00375 | 3 | 0.35 | 2 | 7.72 | 18.7 | 80.8 |
+| AF2_filtered | KL(w||u), start u | bvL2_1 | D | 78.6 ± 4.8 (68.9) | 7.7 | 18.5 | 0.848 | 0.000375 | 3 | 0.35 | 2 | 7.72 | 18.7 | 80.8 |
+| AF2_filtered | Lagrangian, start u | RW only | C | 90.6 ± 5.8 (80.3) | 7.64 | 17.8 | 0.473 | 1.56 | 0 | 0.35 | 2 | 7.72 | 17.3 | 96.1 |
+| AF2_filtered | Lagrangian, start u | RW only | D | 92.7 ± 6.2 (80.3) | 7.66 | 17.2 | 0.707 | 0.309 | 0 | 0.35 | 2 | 7.72 | 17.3 | 96.1 |
+| AF2_filtered | Lagrangian, start u | bvL1_0.1 | C | 93.3 ± 6.3 (80.5) | 7.36 | 17.3 | 0.773 | 0.016 | 2 | 0.359 | 2 | 7.72 | 17.3 | 96.1 |
+| AF2_filtered | Lagrangian, start u | bvL1_0.1 | D | 92.6 ± 6.1 (80.5) | 7.44 | 16 | 0.733 | 0.158 | 2 | 0.352 | 2 | 7.72 | 17.3 | 96.1 |
+| AF2_filtered | Lagrangian, start u | bvL1_1 | C | 93.7 ± 3.5 (89.1) | 7.23 | 16.7 | 0.763 | 0.0162 | 0 | 0.355 | 2.01 | 7.72 | 17.3 | 96.1 |
+| AF2_filtered | Lagrangian, start u | bvL1_1 | D | 95.5 ± 1.3 (92.8) | 7.27 | 15.7 | 0.876 | 0.0179 | 0 | 0.351 | 2 | 7.72 | 17.3 | 96.1 |
+| AF2_filtered | Lagrangian, start u | bvL2_0.1 | C | 96.0 ± 0.2 (95.6) | 7.69 | 17.8 | 0.907 | 0 | 4 | 0.35 | 2 | 7.72 | 17.3 | 96.1 |
+| AF2_filtered | Lagrangian, start u | bvL2_0.1 | D | 93.4 ± 5.6 (82.0) | 7.75 | 17 | 0.763 | 0 | 4 | 0.35 | 2 | 7.72 | 17.3 | 96.1 |
+| AF2_filtered | Lagrangian, start u | bvL2_1 | C | 96.0 ± 0.1 (95.9) | 7.67 | 17.7 | 0.908 | 0.000667 | 3 | 0.351 | 2 | 7.72 | 17.3 | 96.1 |
+| AF2_filtered | Lagrangian, start u | bvL2_1 | D | 96.0 ± 0.2 (95.6) | 7.69 | 16.7 | 0.907 | 0.0005 | 3 | 0.35 | 2 | 7.72 | 17.3 | 96.1 |
+
+## T8. p0 construction: study dG p0 vs hierarchical p0 variants (frame-uptake + offset, RW only)
+
+study dG = region-indicator p0 (MSAss: jointly infeasible alpha1/beta2 pair, PUF2 = 0).  hierC / hierB / hierQ70 = data/build_moprp_p0_hierarchy.py (PUF1-type / PUF2-type / global levels, cumulative opening; hierC is label-equivalent).  none = KL to uniform.  recovery = vs state_ratios.json; rec_cum = vs state_ratios_cumulative.json; p0_* = the S = 0 candidate (its p0, or uniform).
+
+| ensemble | p0 | objective | rule | recovery | p0_rec | rec_cum | p0_rec_cum | ho_chi2 | p0_ho_chi2 | flags | ESS | S_median | n_prior_picks |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| AF2_MSAss | hierB | KL(w||p0), start p0 | C | 94.3 ± 2.7 (89.1) | 95.83 | 94.43 | 96.07 | 7.57 | 7.59 | 18.17 | 0.64 | 0.21 | 1 |
+| AF2_MSAss | hierB | KL(w||p0), start p0 | D | 95.5 ± 0.9 (93.8) | 95.83 | 95.62 | 96.07 | 7.58 | 7.59 | 17.83 | 0.67 | 0.16 | 1 |
+| AF2_MSAss | hierB | Lagrangian, start u | C | 94.3 ± 2.7 (89.1) | 95.83 | 94.44 | 96.07 | 7.57 | 7.59 | 18.17 | 0.64 | 0.21 | 1 |
+| AF2_MSAss | hierB | Lagrangian, start u | D | 95.5 ± 0.9 (93.8) | 95.83 | 95.62 | 96.07 | 7.58 | 7.59 | 17.83 | 0.67 | 0.16 | 1 |
+| AF2_MSAss | hierC | KL(w||p0), start p0 | C | 94.6 ± 5.7 (83.6) | 98.24 | 95.07 | 99.12 | 7.56 | 7.58 | 18.00 | 0.58 | 0.29 | 0 |
+| AF2_MSAss | hierC | KL(w||p0), start p0 | D | 96.5 ± 2.2 (93.6) | 98.24 | 96.70 | 99.12 | 7.58 | 7.58 | 17.67 | 0.56 | 0.33 | 0 |
+| AF2_MSAss | hierC | Lagrangian, start u | C | 94.6 ± 5.7 (83.7) | 98.24 | 95.09 | 99.12 | 7.56 | 7.58 | 18.00 | 0.58 | 0.28 | 2 |
+| AF2_MSAss | hierC | Lagrangian, start u | D | 96.5 ± 2.2 (93.5) | 98.24 | 96.70 | 99.12 | 7.58 | 7.58 | 17.67 | 0.56 | 0.33 | 1 |
+| AF2_MSAss | hierQ70 | KL(w||p0), start p0 | C | 81.9 ± 5.6 (72.1) | 84.23 | 80.98 | 83.27 | 7.53 | 7.54 | 18.67 | 0.60 | 0.21 | 1 |
+| AF2_MSAss | hierQ70 | KL(w||p0), start p0 | D | 81.4 ± 4.0 (74.6) | 84.23 | 80.47 | 83.27 | 7.54 | 7.54 | 17.83 | 0.72 | 0.12 | 1 |
+| AF2_MSAss | hierQ70 | Lagrangian, start u | C | 81.9 ± 5.6 (72.2) | 84.23 | 80.98 | 83.27 | 7.53 | 7.54 | 18.67 | 0.60 | 0.21 | 0 |
+| AF2_MSAss | hierQ70 | Lagrangian, start u | D | 81.7 ± 3.8 (74.6) | 84.23 | 80.74 | 83.27 | 7.54 | 7.54 | 17.83 | 0.74 | 0.12 | 0 |
+| AF2_MSAss | none | KL(w||u), start u | C | 72.2 ± 3.6 (65.0) | 73.32 | 71.65 | 72.78 | 7.74 | 7.83 | 20.17 | 0.83 | 0.00 | 3 |
+| AF2_MSAss | none | KL(w||u), start u | D | 73.2 ± 1.9 (69.7) | 73.32 | 72.61 | 72.78 | 7.75 | 7.83 | 19.67 | 0.84 | 0.07 | 2 |
+| AF2_MSAss | study dG | KL(w||p0), start p0 | C | 90.8 ± 2.0 (86.7) | 91.66 | 90.77 | 91.72 | 7.59 | 7.59 | 18.33 | 0.80 | 0.00 | 2 |
+| AF2_MSAss | study dG | KL(w||p0), start p0 | D | 91.6 ± 0.4 (91.0) | 91.66 | 91.57 | 91.72 | 7.59 | 7.59 | 17.67 | 0.83 | 0.04 | 2 |
+| AF2_MSAss | study dG | Lagrangian, start u | C | 91.0 ± 2.2 (86.5) | 91.66 | 91.19 | 91.72 | 7.58 | 7.59 | 18.17 | 0.79 | 0.00 | 2 |
+| AF2_MSAss | study dG | Lagrangian, start u | D | 91.8 ± 0.7 (90.5) | 91.66 | 92.01 | 91.72 | 7.59 | 7.59 | 17.50 | 0.81 | 0.04 | 1 |
+| AF2_filtered | hierB | KL(w||p0), start p0 | C | 94.4 ± 4.3 (87.3) | 97.89 | 94.20 | 97.87 | 7.64 | 7.73 | 17.67 | 0.52 | 0.70 | 1 |
+| AF2_filtered | hierB | KL(w||p0), start p0 | D | 96.0 ± 4.3 (87.3) | 97.89 | 95.72 | 97.87 | 7.66 | 7.73 | 17.17 | 0.70 | 0.04 | 1 |
+| AF2_filtered | hierB | Lagrangian, start u | C | 94.4 ± 4.3 (87.3) | 97.89 | 94.20 | 97.87 | 7.64 | 7.73 | 17.67 | 0.52 | 0.67 | 0 |
+| AF2_filtered | hierB | Lagrangian, start u | D | 96.0 ± 4.3 (87.3) | 97.89 | 95.72 | 97.87 | 7.66 | 7.73 | 17.17 | 0.70 | 0.01 | 0 |
+| AF2_filtered | hierC | KL(w||p0), start p0 | C | 94.4 ± 4.3 (87.3) | 97.89 | 94.20 | 97.87 | 7.64 | 7.73 | 17.67 | 0.52 | 0.70 | 1 |
+| AF2_filtered | hierC | KL(w||p0), start p0 | D | 96.0 ± 4.3 (87.3) | 97.89 | 95.72 | 97.87 | 7.66 | 7.73 | 17.17 | 0.70 | 0.04 | 1 |
+| AF2_filtered | hierC | Lagrangian, start u | C | 94.4 ± 4.3 (87.3) | 97.89 | 94.20 | 97.87 | 7.64 | 7.73 | 17.67 | 0.52 | 0.67 | 0 |
+| AF2_filtered | hierC | Lagrangian, start u | D | 96.0 ± 4.3 (87.3) | 97.89 | 95.72 | 97.87 | 7.66 | 7.73 | 17.17 | 0.70 | 0.01 | 0 |
+| AF2_filtered | hierQ70 | KL(w||p0), start p0 | C | 80.7 ± 5.3 (72.6) | 85.16 | 79.61 | 84.04 | 7.64 | 7.70 | 18.00 | 0.62 | 0.79 | 0 |
+| AF2_filtered | hierQ70 | KL(w||p0), start p0 | D | 81.5 ± 5.7 (72.6) | 85.16 | 80.45 | 84.04 | 7.66 | 7.70 | 17.17 | 0.77 | 0.05 | 0 |
+| AF2_filtered | hierQ70 | Lagrangian, start u | C | 80.7 ± 5.3 (72.6) | 85.16 | 79.68 | 84.04 | 7.64 | 7.70 | 18.00 | 0.63 | 0.76 | 1 |
+| AF2_filtered | hierQ70 | Lagrangian, start u | D | 81.5 ± 5.7 (72.6) | 85.16 | 80.45 | 84.04 | 7.66 | 7.70 | 17.17 | 0.77 | 0.05 | 1 |
+| AF2_filtered | none | KL(w||u), start u | C | 78.7 ± 3.6 (71.6) | 80.84 | 77.67 | 79.85 | 7.65 | 7.72 | 18.50 | 0.69 | 0.16 | 2 |
+| AF2_filtered | none | KL(w||u), start u | D | 78.8 ± 3.7 (71.6) | 80.84 | 77.76 | 79.85 | 7.65 | 7.72 | 18.50 | 0.71 | 0.12 | 2 |
+| AF2_filtered | study dG | KL(w||p0), start p0 | C | 90.7 ± 5.8 (80.3) | 96.07 | 89.92 | 95.02 | 7.64 | 7.72 | 17.83 | 0.48 | 1.56 | 0 |
+| AF2_filtered | study dG | KL(w||p0), start p0 | D | 92.8 ± 6.2 (80.3) | 96.07 | 91.72 | 95.02 | 7.66 | 7.72 | 17.17 | 0.71 | 0.30 | 0 |
+| AF2_filtered | study dG | Lagrangian, start u | C | 90.6 ± 5.8 (80.3) | 96.07 | 89.87 | 95.02 | 7.64 | 7.72 | 17.83 | 0.47 | 1.56 | 0 |
+| AF2_filtered | study dG | Lagrangian, start u | D | 92.7 ± 6.2 (80.3) | 96.07 | 91.70 | 95.02 | 7.66 | 7.72 | 17.17 | 0.71 | 0.31 | 0 |
