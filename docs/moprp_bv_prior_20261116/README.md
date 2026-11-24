@@ -171,8 +171,12 @@ Code (worktree branch `worktree-asyn-recipe-rerun`):
 - Soft restraint: `common.losses.level_logit_gaussian_loss` (+ `jaxent/tests/unit/examples/test_level_logit_gaussian_loss.py`),
   `run_optimization(extra_frame_losses=[(name, loss, target, weight)])`, runner `SOFT_ARMS`, `SOFT_XA2C_ARMS`,
   `LEVEL_DG_SIGMA`, `RT_KCAL`, `soft_level_restraint`; selection columns `dG_PUF1type`, `dG_PUF2type`, `soft_pen` for
-  every arm with a p0 variant — sections 11–12; `analysis/plot_moprp_soft.py [--layout soft|xa2C]`.
+  every arm with a p0 variant — sections 11–12; `analysis/plot_moprp_soft.py [--layout soft|xa2C|xa2C_p0] [--cal ens|single] [--groups ...]`.
 - Fixed-shell optimiser tests: `jaxent/tests/modules/optimise/test_fixed_frame_group_masses.py`.
+- Section 14: `bv_calibration.pool_frames` (+ `jaxent/tests/unit/analysis/test_bv_pool_frames.py`); runner
+  `--phase pool-prior` (`pooled_prior`, `POOL_P0_VARIANT`, `POOL_MIX`, `POOL_EXCLUDE`, `POOL_ARMS`; backups
+  `bv_priors.before_pool_20261122.json`, `manifest.before_pool_20261122.json`); `analysis/propka_moprp_frames.py`
+  (PROPKA 3 per frame; `--propka` path, not in the venv); `analysis/fit_moprp_his_offset.py [--region peptides|expfact0]`; runner `--phase his-prior` (`his_prior`, `HIS_OFFSET_SUMMARY`, `POOLHIS_ARMS`); `analysis/sweep_moprp_b0.py`; runner `POOL_PRIORS`, `HIS_PRIORS`, `--prior`, `POOLALLHIS_ARMS` (section 14b).
 
 Outputs (untracked, main checkout; symlinked into the worktree):
 
@@ -183,10 +187,11 @@ Outputs (untracked, main checkout; symlinked into the worktree):
 - `fitting/jaxENT/_moprp_bv_prior_20261116/`, `analysis/_moprp_bv_prior_20261116/` — stage 1 fits and selection.
 - `analysis/_moprp_recipe_avgbv_20261114/`, `analysis/_moprp_recipe_seqclu3_20261114/` — section 1–2 selections.
 - Campaign `fitting/jaxENT/_moprp_bv_prior_20261116/` also holds the section 8–12 fits; logs `fit_p0hier*.log`,
-  `fit_p0fix.log`, `fit_xa2C.log`, `fit_soft.log`, `fit_soft_xa2C.log`.
+  `fit_p0fix.log`, `fit_xa2C.log`, `fit_soft.log`, `fit_soft_xa2C.log`, `fit_soft_p0_xa2C.log` (+ `_smoke`), `fit_single_soft_hierC.log` (+ `fit_single_soft_smoke.log`).
 - `analysis/_moprp_p0_hierarchy_20261118/` (T8, free hierarchical arms), `_moprp_p0_fixed_20261119/` (section 8),
   `_moprp_peptide_push_20261120/` (section 9: peptides / lopo / checks / offsets CSVs, residuals.npz, figures),
-  `_moprp_xa2C_20261120/` (section 10), `_moprp_soft_20261121/` (section 11), `_moprp_soft_xa2C_20261121/` (section 12).
+  `_moprp_xa2C_20261120/` (section 10), `_moprp_soft_20261121/` (section 11), `_moprp_soft_xa2C_20261121/`, `_moprp_soft_p0_xa2C_20261121/` and `_moprp_soft_xa2C_single_20261121/` (section 12),
+  `_moprp_propka_20261122/`, `_moprp_pool_xa2C_20261122/`, `_moprp_his_offset_20261122/` (section 14); log `fit_pool.log` (+ `fit_pool_smoke.log`).
 
 ```bash
 # repo root (worktree), .venv; PYTHONPATH=$PWD so the worktree's jaxent is imported
@@ -215,6 +220,15 @@ python $A/render_moprp_peptide_push_structure.py --campaign $C                  
 python $A/plot_moprp_xa2C.py                                                         # section 10
 python $A/plot_moprp_soft.py                                                         # section 11
 python $A/plot_moprp_soft.py --run $A/_moprp_soft_xa2C_20261121 --layout xa2C       # section 12
+python $A/plot_moprp_soft.py --run $A/_moprp_soft_p0_xa2C_20261121 --layout xa2C_p0 # section 12, both pairings
+python $A/plot_moprp_soft.py --run $A/_moprp_soft_xa2C_single_20261121 --layout xa2C_p0 --cal single --groups hierC,uniform
+# section 14
+python jaxent/examples/2_CrossValidation/fitting/jaxENT/run_moprp_recipe_sidecars.py --phase pool-prior --output-dir $C
+python jaxent/examples/2_CrossValidation/fitting/jaxENT/run_moprp_recipe_sidecars.py --phase fit --output-dir $C \
+    --arms <POOL_ARMS> --jobs 10
+python $A/select_moprp_recipe_sidecars.py --campaign $C --output-dir $A/_moprp_pool_xa2C_20261122 --arms <POOL_ARMS> --score-exclude xa2C
+python $A/propka_moprp_frames.py --propka /home/alexi/anaconda3/bin/propka3 --jobs 2
+python $A/fit_moprp_his_offset.py --campaign $C --run $A/_moprp_pool_xa2C_20261122
 ```
 
 ## 8. Fixed level populations during the fit (2026-11-19)
@@ -312,7 +326,7 @@ pairings: KL(w‖p0) from p0, KL(w‖uniform) from uniform; all 14 peptides. Sel
   1.65 (ESS 0.16) while held-out χ² rises from 7.83 to ~8.1; Filtered reaches 1.94 with held-out improving to 7.65.
   In ½χ² units the restraint is ≤ ~20 against a data term of several hundred.
 
-## 12. Soft restraint + KL(w‖uniform) without 60-74 / 68-75 (2026-11-21)
+## 12. Soft restraint without 60-74 / 68-75 (2026-11-21)
 
 Arms `kl_<v>soft_u_adam0.1_cal-ens-offset-frameuptake_xa2C` (runner `SOFT_XA2C_ARMS`). Selection
 `analysis/_moprp_soft_xa2C_20261121/` with `--score-exclude xa2C` (12 peptides scored for every arm, so the all-peptide
@@ -329,6 +343,55 @@ picks differ slightly from section 11); `plot_moprp_soft.py --layout xa2C` → `
 - Rule D stops before the plateau: its tie-break F = held-out ½χ² + KL(w‖uniform) charges for leaving uniform, and
   the restraint is not part of F.
 
+**Soft + KL(w‖p0) without 60-74 / 68-75** (added the same day to complete both pairings). Arms
+`kl_<v>soft_p0_adam0.1_cal-ens-offset-frameuptake_xa2C` (now also in `SOFT_XA2C_ARMS`; `fit_soft_p0_xa2C.log`, 1,187
+fits, all exit 0). Selection `analysis/_moprp_soft_p0_xa2C_20261121/` (the 14 arms above + these 3, `--score-exclude
+xa2C`); `plot_moprp_soft.py --layout xa2C_p0` → `summary_xa2C_p0.csv`, `xa2C_p0_effect.png`. Rule-D picks, fold
+means, 12 peptides scored, hierC, MSAss / Filtered:
+
+| hierC | PUF1-type ΔG (2.16 ± 0.2) | PUF2-type ΔG (3.03 ± 0.5) | recovery | held-out χ² | ESS |
+|---|---|---|---|---|---|
+| p0 start | 2.16 / 2.16 | 3.03 / 3.03 | 98.2 / 97.9 | 6.075 / 6.259 | 0.82 / 0.89 |
+| free KL(w‖p0), without the two | 2.16 / 2.18 | 3.62 / 3.39 | 97.8 / 97.4 | 6.060 / 6.238 | 0.73 / 0.77 |
+| soft + KL(w‖uniform), all 14 | 1.15 / 1.56 | 1.97 / 2.82 | 81.1 / 90.7 | 6.308 / 6.185 | 0.83 / 0.55 |
+| soft + KL(w‖uniform), without the two | 1.45 / 1.75 | 2.35 / 3.01 | 85.8 / 93.4 | 6.093 / 6.232 | 0.77 / 0.66 |
+| soft + KL(w‖p0), all 14 | 2.15 / 2.12 | 3.03 / 2.98 | 97.9 / 96.7 | 6.070 / 6.199 | 0.78 / 0.65 |
+| **soft + KL(w‖p0), without the two** | 2.16 / 2.16 | 3.06 / 3.06 | 97.7 / 97.2 | 6.059 / 6.239 | 0.74 / 0.77 |
+
+- Both levels stay on their measured values (within 0.15σ), and held-out χ² equals the free KL(w‖p0) fit without
+  the two peptides (6.059 vs 6.060; 6.239 vs 6.238). Without 60-74 / 68-75 the restraint costs no held-out fit; it
+  only stops the PUF2-type level drifting (free: 3.62 / 3.39). hierB and hierQ70 agree (PUF1-type 2.16–2.17,
+  PUF2-type 3.05–3.07; held-out equal to free or lower, by at most 0.01 for Filtered hierQ70).
+- Against soft + KL(w‖p0) with all 14 peptides: MSAss is unchanged (6.059 vs 6.070); Filtered is 0.04 worse
+  (6.239 vs 6.199) with higher ESS (0.77 vs 0.65). The difference is folds 0 and 2 only (held-out +0.15, +0.09; the
+  other four folds agree to 0.001). In those folds the all-peptide fit puts more weight on PUF2-like (0.34 / 0.64 %
+  vs 0.06 / 0.42 % without the two peptides), so the move the two peptides drive also lowers held-out χ² on some
+  kept Filtered peptides. On MSAss the exclusion arm is slightly better in fold 2 (−0.06).
+- Same for hierC and hierB on Filtered (identical restraint: Filtered has only the PUF1 and PUF2 constraints), and for
+  MSAss soft + KL(w‖uniform) hierC = hierB (the restraint drops the global level, the one place they differ).
+
+**Same comparison on the single-structure BV offset** (hierC and uniform only; hierB / hierQ70 not needed, user
+2026-11-21). Arms = the section-12 set with `_cal-single-offset-frameuptake` (δ = −3.265 for both ensembles vs
+per-ensemble −3.126 / −3.170; runner `SINGLE_SOFT_ARMS`, `fit_single_soft_hierC.log`, 2,375 fits, all exit 0; the
+uniform all-peptide arm already existed). Selection `analysis/_moprp_soft_xa2C_single_20261121/` (`--score-exclude
+xa2C`); `plot_moprp_soft.py --layout xa2C_p0 --cal single --groups hierC,uniform` → `xa2C_p0_single_effect.png`.
+Rule-D picks, fold means, MSAss / Filtered (per-ensemble offset in brackets):
+
+| hierC | PUF1-type ΔG | PUF2-type ΔG | recovery | held-out χ² |
+|---|---|---|---|---|
+| p0 start | 2.16 / 2.16 | 3.03 / 3.03 | 98.2 / 97.9 | 6.53 / 6.58 (6.08 / 6.26) |
+| free KL(w‖p0), without the two | 2.15 / 2.15 | 3.78 / 3.41 (3.62 / 3.39) | 97.7 / 97.5 | 6.50 / 6.55 |
+| soft + KL(w‖p0), all 14 | 2.15 / 2.12 | 3.07 / 3.00 | 97.9 / 96.7 | 6.51 / 6.49 |
+| soft + KL(w‖p0), without the two | 2.15 / 2.16 | 3.07 / 3.06 | 97.6 / 97.3 | 6.50 / 6.54 |
+| soft + KL(w‖uniform), all 14 | 1.25 / 1.56 (1.15 / 1.56) | 2.14 / 2.73 | 83.0 / 90.1 (81.1 / 90.7) | 6.78 / 6.48 |
+| soft + KL(w‖uniform), without the two | 1.50 / 1.71 (1.45 / 1.75) | 2.46 / 2.82 | 87.0 / 92.0 (85.8 / 93.4) | 6.54 / 6.53 |
+
+- The single-structure offset fits the 12 scored peptides worse at every stage (p0 start +0.45 / +0.32 held-out χ²;
+  uniform start 7.23 / 6.66 vs 6.66 / 6.32), but every comparison between arms is unchanged: soft + KL(w‖p0) holds
+  the levels with or without the two peptides at no held-out cost; soft + KL(w‖uniform) stops short of the levels
+  (slightly closer on MSAss); free KL(w‖p0) drifts the PUF2-type level (further on MSAss, 3.78).
+- Filtered soft + KL(w‖p0) with all 14 peptides again beats the exclusion arm on the kept peptides (6.49 vs 6.54).
+
 ## 13. Open questions (2026-11-21)
 
 1. Rule-D tie-break for restrained arms: include the restraint, F = held-out ½χ² + KL + restraint, so selection weighs
@@ -343,3 +406,183 @@ picks differ slightly from section 11); `plot_moprp_soft.py --layout xa2C` → `
 5. One-off numbers not yet in a project script: the variance-source checks (section 9, last paragraph), the per-state
    open-α2C table and the regional ln PF changes (section 9 / 8). Computed with scratch scripts.
 
+
+## 14. Pooled b0 and the His64 offset for 60-74 / 68-75 (2026-11-22)
+
+**Step 1, pooled b0.** One BV offset is shared by both ensembles. It is the median-calibrated δ on the hierC p0
+frames of both ensembles pooled 50/50, with residues 60–75 masked out (`--phase pool-prior`; library helper
+`jaxent.src.analysis.bv_calibration.pool_frames`). Prior `cal-pool-offset`, δ = −3.300. Justification: low pD and
+EX1-like PUF opening, not anything fitted to 60-74 / 68-75.
+
+| p0 frames | δ, all residues | δ, without 60–75 |
+|---|---|---|
+| hierC MSAss | −3.155 | −3.310 |
+| hierC Filtered | −3.200 | −3.290 |
+| pooled | −3.177 | **−3.300** |
+
+Arms `kl_hierCsoft_{p0,u}_adam0.1_cal-pool-offset-frameuptake{,_xa2C}` (soft ΔG restraint, 6 block folds,
+1,583 fits, all exit 0; log `fit_pool.log`). Selection `analysis/_moprp_pool_xa2C_20261122` (`--score-exclude xa2C`,
+all arms scored on 12 peptides). Rule D, final states, mean over folds, MSAss / Filtered:
+
+| arm | recovery % (min) | ESS % | held-out χ²/cell (mean z²) | same arm with ens δ |
+|---|---|---|---|---|
+| p0 start (prior) | 98.2 / 97.9 | 82 / 89 | 6.65 / 6.71 | 6.08 / 6.26 |
+| soft + p0, with the two | 97.4 (93.6) / 96.8 (92.5) | 72 / 41 | 6.64 / 6.60 | 6.07 / 6.20 |
+| soft + p0, without the two | 97.2 (93.6) / 97.6 (93.6) | 71 / 46 | 6.62 / 6.66 | 6.06 / 6.24 |
+| soft + u, with the two | 85.9 / 90.4 | 60 / 47 | 6.97 / 6.59 | 6.31 / 6.19 |
+| soft + u, without the two | 88.6 / 92.2 | 76 / 50 | 6.67 / 6.64 | 6.09 / 6.23 |
+
+- Recovery and the with/without pattern match the per-ensemble δ runs (section 12).
+- Held-out χ²/cell is ~0.4–0.6 higher than with ens δ. The pooled δ is ~0.15 ln more negative than the per-ensemble
+  uniform-weight δ (−3.13 / −3.17). That means ~0.15 ln less protection, i.e. faster predicted exchange, on every
+  kept peptide. b0 is calibrated on the p0 frames rather than at uniform weights.
+- Filtered ESS is lower (41–50 % vs 55–77 %).
+
+**Step 2, His64 offset, region (a).** `analysis/fit_moprp_his_offset.py`, output `analysis/_moprp_his_offset_20261122`
+(`offsets.csv`, `summary.json`, `his_offset.png`). Weights: rule-D final picks of
+`kl_hierCsoft_p0_adam0.1_cal-pool-offset-frameuptake_xa2C`, averaged over folds, then pooled 50/50. One ln k offset
+θ multiplies k on residues 62–75, the amides covered by the two peptides; no kept peptide touches them. PROPKA 3
+pKa of His64 per frame (`analysis/_moprp_propka_20261122`): θ_P = ln10·(6.50 − pKa_N), σ_P = 1 pKa unit (assumed).
+
+| method | θ (ln k) | χ², both peptides | mean z 60-74 / 68-75 |
+|---|---|---|---|
+| no offset | 0 | 499.8 | +4.26 / +1.41 |
+| free, both peptides | **+2.39 ± 0.12** | 103.5 | +0.32 / −1.27 |
+| free, 60-74 alone | +3.17 ± 0.18 | 147.2 | −0.83 / −1.94 |
+| free, 68-75 alone | +1.64 ± 0.18 | 141.0 | +1.49 / −0.59 |
+| free, per ensemble | +2.38 / +2.40 | 103.5 | — |
+| PROPKA fixed, mean pKa (5.42) | +2.48 (frame SD 0.45) | 104.1 | +0.18 / −1.35 |
+| PROPKA fixed, binding polynomial (5.46) | **+2.40** | 103.5 | +0.30 / −1.28 |
+| Gaussian prior on PROPKA | +2.39 | 103.5 | — |
+
+- PROPKA and the free fit agree: tension (θ̂ − θ_P)/√(s² + σ_P²) = −0.006. PROPKA's 1-pKa uncertainty is far wider
+  than the data's SE, so the Gaussian prior returns the free value.
+- Reweighting does not move the His64 pKa distribution (p0 vs reweighted histograms in the figure). θ_P is therefore
+  a property of the ensembles, not of the fit.
+- The same θ leaves the two peptides with opposite residuals: 60-74 wants +3.2 and 68-75 wants +1.6. His64 is in
+  60-74 but not in residues 70–75. This is the motivation for region (b), near-His amides.
+- PROPKA whole-protein ΔΔG_fold(pH 4 − pH 7) = +1.05 kcal/mol (≈ −1.77 ln PF). This is a cross-check on b0's size
+  only (about half of it), not an input.
+- The first run used the ens-δ arms: free +2.55 ± 0.12, PROPKA 2.39. With the pooled δ the free value moves to 2.39,
+  because the pooled b0 already removes ~0.15 ln of protection on those residues.
+
+Decision (user, 2026-11-22): His prior = **fixed PROPKA** (binding-polynomial θ_P = +2.40). Region: ln PF = 0 residues (user, 2026-11-22; section 14b). b0 target: exPfact residue-PF median (user, 2026-11-23;
+section 14b); b0 = −3.300 (user, 2026-11-23: simplest; recovery does not separate it from −3.177).
+
+### 14b. ln PF = 0 region, refit with the His offset, b0 check (2026-11-23)
+
+**Region (user decision 2026-11-22): ln PF = 0 residues.** The offset goes only on the 60-74 / 68-75 amides with
+exPfact median ln PF = 0. That is 62–75 without residue 66 (ln PF 4.1); 61 is outside the region anyway.
+`fit_moprp_his_offset.py --region expfact0`, output `analysis/_moprp_his_offset_expfact0_20261122`. With θ = +2.40
+(fixed PROPKA): χ² for both peptides 93.4 (62–75: 103.5), 60-74 61.4 (71.5), 68-75 32.0 (unchanged). Free θ on this
+region is +2.49 ± 0.12. Caveat: exPfact's residue assignment comes from these peptides, so the region borrows a little
+from the data; θ does not.
+
+**Refit with the offset.** Prior `cal-poolhis-offset` (`--phase his-prior`): the cal-pool-offset features with
+k_int·e^θ on those 13 residues, θ and residues read from the expfact0 `summary.json`. Backups
+`bv_priors.before_poolhis_20261123.json`, `manifest.before_poolhis_20261123.json`. Arms `POOLHIS_ARMS` =
+`kl_hierCsoft_{p0,u}_adam0.1_cal-poolhis-offset-frameuptake`, all 14 peptides in training (log `fit_poolhis.log`,
+smoke `fit_poolhis_smoke.log`). There are no `_xa2C` versions: no kept peptide covers the offset residues, so they
+would equal the POOL_ARMS ones.
+
+**Second b0 with the offset** (user 2026-11-23: recovery decides, so fit both). Priors `cal-poolall-offset`
+(`--phase pool-prior --prior cal-poolall-offset`: pooled hierC p0, median over all 49 ln PF > 0 residues, δ = −3.177;
+the generalised `pooled_prior` reproduces cal-pool-offset's −3.300 exactly) and `cal-poolallhis-offset`
+(`--phase his-prior --prior cal-poolallhis-offset`, same θ +2.4017 on the same 13 residues; features differ from
+cal-poolhis-offset by a uniform −0.123 in ln k only). Arms `POOLALLHIS_ARMS`; log `fit_poolallhis.log`; backups
+`*.before_poolallhis_20261123.json`. Both refits 792/792 exit 0.
+
+**Recovery** (rule D, final; mean ± SD over 6 folds (worst fold); scored on the 12 kept peptides so every arm is
+comparable; selection `analysis/_moprp_hisb0_xa2C_20261123`, all-14 scoring in `analysis/_moprp_hisb0_all14_20261123`):
+
+| start | ensemble | prior | with the two, no offset | without the two | offset, b0 −3.300 | offset, b0 −3.177 |
+|---|---|---|---|---|---|---|
+| p0 | MSAss | 98.2 | 97.4 ± 1.9 (93.6) | 97.2 ± 1.9 (93.6) | 97.3 ± 1.8 (93.6) | 97.7 ± 1.4 (94.9) |
+| p0 | Filtered | 97.9 | 96.8 ± 2.4 (92.5) | 97.6 ± 2.1 (93.6) | 97.5 ± 1.9 (93.9) | 97.2 ± 1.7 (93.8) |
+| u | MSAss | 73.3 | 85.9 ± 6.8 (78.4) | 88.6 ± 7.5 (79.5) | 88.6 ± 7.5 (79.5) | 86.0 ± 9.9 (73.4) |
+| u | Filtered | 80.8 | 90.4 ± 8.3 (80.8) | 92.2 ± 9.0 (80.8) | 92.0 ± 8.8 (80.8) | 91.4 ± 8.1 (81.1) |
+
+Held-out χ²/cell (12 peptides, same order p0 MSAss / p0 Filtered / u MSAss / u Filtered): no offset 6.64 / 6.60 /
+6.97 / 6.59; without the two 6.62 / 6.66 / 6.67 / 6.64; offset −3.300 6.63 / 6.67 / 6.67 / 6.65; offset −3.177
+6.21 / 6.27 / 6.25 / 6.25. Scored on all 14: no offset 7.80 / 7.78 / 8.04 / 7.78; offset −3.300 6.28 / 6.28 / 6.28 /
+6.27; offset −3.177 5.87 / 5.92 / 5.90 / 5.92.
+
+- With the offset the two peptides can be trained on at no recovery cost: offset −3.300 equals "without the two"
+  within 0.2 points in every row; without the offset they cost up to 2.7 (u MSAss).
+- b0 −3.177 vs −3.300: from p0 the same within 0.5. From uniform, MSAss is 2.6 lower at −3.177, all of it from folds
+  1 and 5, where rule D keeps the uniform start (S = 0, ESS 1.0, recovery 73.6 / 73.4) instead of a small move
+  (ESS 0.97, 79.5); the other four folds agree within 2. Filtered from uniform: −0.6. All within the fold spread.
+  −3.177 fits held-out ~0.4 χ²/cell better everywhere.
+- **Decision (user, 2026-11-23): b0 = −3.300** (cal-poolhis-offset / POOLHIS_ARMS carried forward).
+
+### 14c. Step 3, online BV / offsets on the b0 −3.300 + PROPKA prior (2026-11-23)
+
+**3a, online bc/bh** (user-approved plan: L2 centred on 0.35 / 2.0, λ 0.01 / 0.1 / 1, δ and θ fixed). Arms
+`POOLHIS_BV_ARMS` = `kl_hierCsoft_{p0,u}_adam0.1_cal-poolhis-offset-frameuptake_bvL2_{0.01,0.1,1}`, all 14 peptides;
+2,374 + 2 smoke fits, all exit 0 (logs `fit_poolhis_bv.log`, `fit_poolhis_bv_smoke.log`). Selection on all 14 peptides
+`analysis/_moprp_step3a_bv_20261123`. Rule D, final, recovery mean ± SD (worst fold); held-out χ²/cell:
+
+| start | ensemble | fixed BV | λ 0.01 | λ 0.1 | λ 1 |
+|---|---|---|---|---|---|
+| p0 | MSAss | 96.8 ± 3.2 (90.4); 6.28 | 98.0 ± 0.6 (96.7); 5.59 | 98.2 ± 0.0; 5.67 | 98.2 ± 0.1; 5.75 |
+| p0 | Filtered | 97.4 ± 1.8 (93.9); 6.28 | 98.0 ± 0.3; 5.77 | 97.9 ± 0.0; 5.79 | 97.9 ± 0.0; 5.82 |
+| u | MSAss | 87.9 ± 8.7 (75.1); 6.28 | 82.9 ± 10.5 (73.3); 5.68 | 79.4 ± 9.3 (73.3); 5.71 | 83.0 ± 10.7 (73.3); 6.06 |
+| u | Filtered | 93.3 ± 7.4 (80.8); 6.27 | 84.2 ± 6.7 (80.8); 5.61 | 85.5 ± 7.4 (80.8); 5.73 | 84.2 ± 7.3 (80.8); 5.65 |
+
+Priors: p0 98.2 / 97.9, uniform 73.3 / 80.8. Picked bc median 0.353–0.358 (max 0.385), bh 1.99–2.00, at every λ.
+- bc moves only ~0.005–0.03, but that is enough for the held-out fit to drop ~0.5–0.7 χ²/cell (bc multiplies the heavy
+  contact count): the online BV absorbs the misfit the weights would otherwise fit.
+- Rule D then picks S ≈ 0 and ESS 0.8–0.96: from p0 the weights stay at p0 (recovery = prior); from uniform recovery
+  drops 5–9 points against fixed BV. Same pattern as the earlier per-ensemble online-BV arms (section 3).
+
+**3b, online δ / θ** (library `BV_offset_Model_Parameters.log_k_offsets` + `BV_uptake_ForwardPass.set_rate_offset_groups`,
+tests `jaxent/tests/unit/models/test_bv_rate_offsets.py`; runner `POOLHIS_KOF_ARMS`, `rate_offset_groups`;
+selection records `k_off_global`, `k_off_his`). Two offsets: every residue (δ = −3.300 − offset₀) and the 13 His
+residues (θ = +2.40 + offset₁), L2 centred on 0, λ 0.01 / 0.1 / 1, bc/bh fixed. 2,376 fits, all exit 0 (logs
+`fit_poolhis_kof.log`, interrupted at 126 by a restart, resumed in `fit_poolhis_kof_resume.log`; 2 smoke fits made with a
+temporary runner copy). Selection on all 14 peptides `analysis/_moprp_step3b_kof_20261124` (replay error ≤ 1.4e-5).
+
+| start | ensemble | fixed offsets | λ 0.01 | λ 0.1 | λ 1 |
+|---|---|---|---|---|---|
+| p0 | MSAss | 96.8 ± 3.2 (90.4); 6.28 | 97.8 ± 1.2 (95.3); 6.06 | 97.8 ± 0.9 (96.0); 6.18 | 96.6 ± 3.1 (90.5); 6.22 |
+| p0 | Filtered | 97.4 ± 1.8 (93.9); 6.28 | 97.2 ± 1.7 (93.8); 6.10 | 97.3 ± 1.5 (94.4); 6.24 | 97.5 ± 1.8 (93.9); 6.25 |
+| u | MSAss | 87.9 ± 8.7 (75.1); 6.28 | 86.3 ± 10.2 (73.3); 6.07 | 86.6 ± 10.3 (73.4); 6.25 | 87.4 ± 9.4 (73.4); 6.27 |
+| u | Filtered | 93.3 ± 7.4 (80.8); 6.27 | 88.5 ± 8.5 (80.8); 6.13 | 91.9 ± 8.6 (80.8); 6.24 | 94.5 ± 7.1 (80.9); 6.27 |
+
+Picked offsets (median over folds, both ensembles): δ −3.22 to −3.23 at λ 0.01 (one fold −2.91), −3.27 to −3.29 at
+0.1, −3.30 at 1; θ 2.40–2.415 at every λ.
+- The L2 penalty holds both offsets near the calibrated values at every λ tried: δ moves ≤ 0.08 (the b0 sweep's χ²
+  optimum is ~0.75 away), θ ≤ 0.015. Recovery is the fixed-offset result within fold noise (u Filtered at λ 0.01 is
+  4.8 lower, from 2 folds).
+- θ barely moves even where it is free to: with δ near −3.3 the PROPKA θ already fits 60-74 / 68-75 (section 14b).
+- Smaller λ (or none) would be needed to see where the data take δ; open for the user.
+
+**b0 check** (`analysis/sweep_moprp_b0.py`, output `analysis/_moprp_b0_sweep_20261123`). Weights are fixed: the hierC
+p0, or the fold-averaged rule-D picks of the pool soft + p0 without-two arm. δ is stepped and the 12 kept peptides are
+scored exactly as selection scores them. At δ = −3.300 with p0 weights it reproduces the selection's p0 rows
+(6.652 / 6.711).
+
+| weights | δ with the lowest held-out χ²/cell | χ²/cell there | at −3.300 (pooled) | at −3.126 / −3.170 (per-ensemble) |
+|---|---|---|---|---|
+| p0, MSAss | −2.55 | 5.25 | 6.65 | 6.08 / 6.21 |
+| p0, Filtered | −2.53 | 5.26 | 6.71 | 6.12 / 6.26 |
+| reweighted, MSAss | −2.56 | 5.19 | 6.54 | 5.97 / 6.10 |
+| reweighted, Filtered | −2.56 | 5.10 | 6.45 | 5.89 / 6.02 |
+
+- The uptake data prefer a b0 about 0.75 ln less negative than the median calibration gives, i.e. more protection on
+  the kept peptides. The held-out and all-cell minima agree (−2.55 vs −2.6), and the curve is smooth with one minimum.
+- The median calibration (exPfact residue PFs, residues with ln PF > 0) is therefore not the uptake-optimal b0. Both
+  the per-ensemble and the pooled versions sit on the falling side of the curve.
+- **Consequence for the His offset.** At fixed weights b0 and θ multiply the same k, so on the offset residues only
+  θ − δ matters. If b0 moved to −2.55, the fitted His θ would rise by about +0.75 (≈ +3.2 on the ln PF = 0 region),
+  and the agreement with PROPKA's +2.40 would no longer hold. The PROPKA match holds only for the median-calibrated b0.
+- This is a diagnostic, not a way to set b0: choosing δ by χ² fits it to the uptake data (step 3).
+- **Median on the uptake directly** (2026-11-23, p0 weights, 12 kept peptides, all cells): δ at which the median
+  uptake residual is 0 is −2.475 (MSAss) / −2.45 (Filtered); median z = 0 gives the same; minimum all-cell χ²/cell
+  −2.595 / −2.585. So a median on the uptake lands near the χ² optimum, ~0.8 ln from the exPfact-PF median. The two
+  medians differ because exPfact's residue PFs are one residue-level solution of the same uptake; their median over
+  the 49 ln PF > 0 residues is a different summary (cause per residue not checked).
+- The median calibration only uses residues with exPfact ln PF > 0, and the His offset only the 13 ln PF = 0 residues,
+  so the two never touch the same residue. "Without 60–75" removes only residues 61 and 66 from the 49 (−3.177 →
+  −3.300). Estimated free θ at −3.177 ≈ 2.5 (1:1 trade, not refitted).
+- **Decision (user, 2026-11-23): keep the exPfact residue-PF median as the b0 target**; the fixed PROPKA θ applies.
