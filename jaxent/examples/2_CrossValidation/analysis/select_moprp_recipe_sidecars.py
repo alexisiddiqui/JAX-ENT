@@ -336,14 +336,20 @@ def score_variant(sc, spec, arm, st, hist, rows, k=None):
     base = dict(ensemble=spec.ensemble, arm=arm, split_idx=spec.split_idx, split=sc.folds[spec.split_idx][0],
                 heldout=sc.folds[spec.split_idx][1], S=spec.S, s_index=spec.s_index, maxent_scaling=spec.maxent_scaling,
                 n_steps=spec.n_steps, run_id=spec.run_id, final_step=int(hist.states[-1].step))
+    A = R.rate_offset_groups(spec) if st.get("k_offsets") else None
     for kind, thr, state, w in history_candidates(hist):
         mp = state.params.model_parameters[0]
         bc, bh = float(np.ravel(mp.bv_bc)[0]), float(np.ravel(mp.bv_bh)[0])
-        P = sc.pred_general(w, bc, bh, st["frame_averaging_mode"], k=k)
+        k_state, off = k, {}
+        if A is not None:   # trainable group ln k offsets (BV_offset_Model_Parameters)
+            o = np.asarray(mp.log_k_offsets, float).ravel()
+            k_state = (sc.k if k is None else k)*np.exp(A@o)
+            off = dict(k_off_global=float(o[0]), k_off_his=float(o[1]))
+        P = sc.pred_general(w, bc, bh, st["frame_averaging_mode"], k=k_state)
         r = sc.score(w, spec.split_idx, arm, spec.S, P=P)
         saved = state.losses
         r.update(saved_train=float(np.asarray(saved.train_losses[0])), saved_val=float(np.asarray(saved.val_losses[0])),
-                 bv_bc=bc, bv_bh=bh)
+                 bv_bc=bc, bv_bh=bh, **off)
         r["replay_rel_err"] = max(abs(r["loss_train_replay"]-r["saved_train"])/abs(r["saved_train"]),
                                   abs(r["loss_val_replay"]-r["saved_val"])/abs(r["saved_val"]))
         rows.append(dict(base, **r, kind=kind, step=int(state.step), threshold=thr if thr is not None else np.nan))

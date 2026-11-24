@@ -113,12 +113,20 @@ EXTRA_ARMS = (f"{RECIPE_ARM}_frameuptake", f"{RECIPE_ARM}_bvfree",
 #   _bvL2_<l> bv_bc, bv_bh trainable, model_params_L2_loss centred on the calibrated bc/bh (delta stays fixed)
 # The calibration matches median(ln PF_eff) over the residues with median.pfact > 0 to median(median.pfact > 0).
 SINGLE_FEATURES = HERE/"_featurise_a101_k109_single4334"   # featurise_CrossVal_MSAss_Filtered.py --trajectory <pdb>
-CAL_SOURCES = ("single", "ens")
+#            pool   = (2026-11-22, phase pool-prior) both ensembles pooled 50/50 at their POOL_P0_VARIANT p0, residues
+#                     covered by EXCLUDE["xa2C"] left out of the medians; offset + frame_uptake only (POOL_ARMS)
+#            poolhis = (2026-11-23, phase his-prior) cal-pool-offset plus the His64 (mouse His186) rate offset
+#                     k_int *= exp(theta) on the residues of HIS_OFFSET_SUMMARY (60-74 / 68-75 amides with exPfact
+#                     ln PF == 0); theta = PROPKA binding-polynomial theta_P, fixed (user decision 2026-11-22)
+#            poolall    = (2026-11-23, phase pool-prior --prior cal-poolall-offset) as pool, no residues left out
+#            poolallhis = (2026-11-23, phase his-prior --prior cal-poolallhis-offset) cal-poolall-offset + His64 offset
+CAL_SOURCES = ("single", "ens", "pool", "poolhis", "poolall", "poolallhis")
 CAL_APPROACHES = ("offset", "scale")
 CAL_MODES = {"rate": "rate", "frameuptake": "frame_uptake"}
 CAL_LAMBDAS = (0.01, 0.1)
 CAL_ARMS = tuple(f"{RECIPE_ARM}_cal-{src}-{ap}-{mt}" + ("" if lam is None else f"_bvL2_{lam:g}")
-                 for src in CAL_SOURCES for ap in CAL_APPROACHES for mt in CAL_MODES for lam in (None, *CAL_LAMBDAS))
+                 for src in ("single", "ens") for ap in CAL_APPROACHES for mt in CAL_MODES
+                 for lam in (None, *CAL_LAMBDAS))
 # Start-point arms on the stage-1 single-structure priors (2026-11-17), named <base>_cal-single-<approach>-<mode>
 # (RW only).  The recipe arm is regulariser KL(w || p0), start p0; these start at uniform weights:
 #   kl_u_adam0.1      KL(w || uniform)/S  (maxent_reverse_KL_logp0_loss with log p0 = -log N)
@@ -183,11 +191,63 @@ for _v in P0_VARIANTS:
                                                  soft_levels=True)
     ARM_INNER_STEP[f"kl_{_v}soft_p0_adam0.1"] = ARM_INNER_STEP[f"kl_{_v}soft_u_adam0.1"] = 0.1
 SOFT_ARMS = tuple(f"kl_{v}soft_{r}_adam0.1_cal-ens-offset-frameuptake" for v in P0_VARIANTS for r in ("p0", "u"))
-# Soft restraint + KL(w||uniform) with 60-74 / 68-75 out of training and validation (2026-11-21): can the measured
+# Soft restraint with 60-74 / 68-75 out of training and validation.  + KL(w||uniform) (2026-11-21): can the measured
 # dG levels alone pull the ensemble once the out-of-distribution peptides no longer drive the weights?
-SOFT_XA2C_ARMS = tuple(f"kl_{v}soft_u_adam0.1_cal-ens-offset-frameuptake_xa2C" for v in P0_VARIANTS)
+# + KL(w||p0) (2026-11-21, added after): the same exclusion for the p0 pairing, to complete both pairings.
+SOFT_XA2C_ARMS = tuple(f"kl_{v}soft_{r}_adam0.1_cal-ens-offset-frameuptake_xa2C" for r in ("u", "p0")
+                       for v in P0_VARIANTS)
+# The section-12 comparison (free KL(w||p0) without 60-74/68-75, both soft pairings with and without them, KL(w||u)
+# with and without them) on the single-structure BV offset (cal-single-offset, MoPrP_max_plddt_4334.pdb) instead of
+# the per-ensemble one (2026-11-21).  kl_u_adam0.1_cal-single-offset-frameuptake is already in START_ARMS.  hierC only
+# (user, 2026-11-21: hierB / hierQ70 not needed).
+SINGLE_SOFT_ARMS = tuple(
+    f"{b}_cal-single-offset-frameuptake{x}"
+    for v in ("hierC",)
+    for b, xs in ((f"kl_{v}_p0_adam0.1", ("_xa2C",)), (f"kl_{v}soft_p0_adam0.1", ("", "_xa2C")),
+                  (f"kl_{v}soft_u_adam0.1", ("", "_xa2C")))
+    for x in xs) + ("kl_u_adam0.1_cal-single-offset-frameuptake_xa2C",)
+# Pooled-p0 BV offset (2026-11-22, user): step 0 p0 = hierC; step 1 b0 = median calibration on both ensembles
+# pooled 50/50 at hierC p0, without the residues of 60-74 / 68-75 (their information stays out of b0), one delta for
+# both ensembles and for the with / without arms; then the soft restraint with and without the two peptides.
+POOL_P0_VARIANT = "hierC"
+POOL_MIX = (0.5, 0.5)                       # ensemble masses in the pool, in ENSEMBLES order
+POOL_EXCLUDE = "xa2C"                       # residues covered by these peptides are left out of the medians
+POOL_ARMS = tuple(f"kl_hierCsoft_{r}_adam0.1_cal-pool-offset-frameuptake{x}" for r in ("p0", "u") for x in ("", "_xa2C"))
+# His-offset arms (2026-11-23): all 14 peptides in training and scoring, pooled b0 + fixed PROPKA His64 offset.
+# The _xa2C counterparts would equal POOL_ARMS' (no kept peptide covers the offset residues), so none are run.
+HIS_OFFSET_SUMMARY = HERE.parent.parent/"analysis"/"_moprp_his_offset_expfact0_20261122"/"summary.json"
+POOLHIS_ARMS = tuple(f"kl_hierCsoft_{r}_adam0.1_cal-poolhis-offset-frameuptake" for r in ("p0", "u"))
+# Same with b0 from the median over all 49 exPfact ln PF > 0 residues (2026-11-23, user: fit both b0 for recovery).
+POOLALLHIS_ARMS = tuple(f"kl_hierCsoft_{r}_adam0.1_cal-poolallhis-offset-frameuptake" for r in ("p0", "u"))
+# Step 3a, online bc/bh (2026-11-23, user): the POOLHIS_ARMS (b0 -3.300 + PROPKA His offset, user decision) with
+# bv_bc, bv_bh trainable, model_params_L2_loss centred on the calibrated 0.35 / 2.0 (delta, theta fixed), slot weight l.
+POOLHIS_BV_LAMBDAS = (0.01, 0.1, 1.0)
+POOLHIS_BV_ARMS = tuple(f"{a}_bvL2_{lam:g}" for a in POOLHIS_ARMS for lam in POOLHIS_BV_LAMBDAS)
+# Step 3b, online offsets (2026-11-23, user): the POOLHIS_ARMS with two trainable ln k offsets
+# (jaxent BV_offset_Model_Parameters.log_k_offsets; bc/bh fixed): column 0 = every residue (a global b0 shift,
+# delta = -3.300 - offset_0), column 1 = the His64 residues of the prior (theta = +2.40 + offset_1); both start at 0,
+# model_params_L2_loss centred on 0 (the calibrated delta and the PROPKA theta), slot weight l.
+POOLHIS_KOF_ARMS = tuple(f"{a}_kofL2_{lam:g}" for a in POOLHIS_ARMS for lam in POOLHIS_BV_LAMBDAS)
+# p1 start (2026-11-24, user): p1_<ens> = mean over the blocks folds of the rule-D final-state picks of the RW-only
+# arm P1_SOURCE_ARM (soft restraint + KL(w || uniform) from uniform, b0 -3.300 calibrated without the residues of
+# 60-74 / 68-75, the two peptides out of training and validation); written by --phase p1-prior to <out>/p0/hierC_p1
+# (with hierC's level indicators for the soft restraint).  The POOLHIS arms (all 14 peptides, b0 -3.300 + PROPKA
+# His offset) then run with KL(w || p1) from p1 + the same soft restraint, fixed offsets and the step-3b online offsets.
+# NB: p1 averages fits trained on every fold's held-out peptides (except 60-74 / 68-75), so the held-out chi2 of the
+# p1 arms is not out-of-sample for the other 12 peptides.
+P1_VARIANT = "hierC_p1"
+P1_SOURCE_ARM = "kl_hierCsoft_u_adam0.1_cal-pool-offset-frameuptake_xa2C"
+START_BASES["kl_hierCp1soft_p0_adam0.1"] = dict(regulariser="p0", start="p0", p0_variant=P1_VARIANT, soft_levels=True)
+ARM_INNER_STEP["kl_hierCp1soft_p0_adam0.1"] = 0.1
+P1_ARMS = ("kl_hierCp1soft_p0_adam0.1_cal-poolhis-offset-frameuptake",) + tuple(
+    f"kl_hierCp1soft_p0_adam0.1_cal-poolhis-offset-frameuptake_kofL2_{lam:g}" for lam in POOLHIS_BV_LAMBDAS)
+# Pooled priors: name -> EXCLUDE key whose residues are left out of the medians (None = none left out).
+POOL_PRIORS = {"cal-pool-offset": POOL_EXCLUDE, "cal-poolall-offset": None}
+# His-offset priors: name -> the pooled prior they are built on.
+HIS_PRIORS = {"cal-poolhis-offset": "cal-pool-offset", "cal-poolallhis-offset": "cal-poolall-offset"}
 ALL_ARMS = (ARMS + EXTRA_ARMS + CAL_ARMS + START_ARMS + tuple(a for a in FU_ARMS if a not in CAL_ARMS) + HIER_ARMS
-            + FIX_ARMS + XA2C_ARMS + SOFT_ARMS + SOFT_XA2C_ARMS)
+            + FIX_ARMS + XA2C_ARMS + SOFT_ARMS + SOFT_XA2C_ARMS + SINGLE_SOFT_ARMS + POOL_ARMS + POOLHIS_ARMS
+            + POOLALLHIS_ARMS + POOLHIS_BV_ARMS + POOLHIS_KOF_ARMS + P1_ARMS)
 RECIPE_INPUTS = EXPERIMENT/"data"/"MoPrP_recipe_inputs"   # tracked delta + dG p0 (exported from STUDY)
 SPLIT_TYPES = ("blocks", "sequence_cluster_stratified")
 N_CLUSTERS = 3
@@ -278,7 +338,7 @@ def _arm_settings(arm):
     out = dict(frame_averaging_mode="rate", inner_step_size=ARM_INNER_STEP.get(arm, 1.0), bv_trainable=False,
                bv_reg=None, bv_lambda=0.0, bv_prior=None, regulariser="p0" if dg else "convexKL_uniform",
                start="p0" if dg else "uniform", p0_variant=None, fixed_shells=False,
-               soft_levels=False)
+               soft_levels=False, k_offsets=False)
     base = next((b for b in START_BASES if arm.startswith(b+"_")), None)
     if base is not None:
         tag = arm[len(base)+1:]
@@ -291,7 +351,12 @@ def _arm_settings(arm):
             if src not in CAL_SOURCES or ap not in CAL_APPROACHES or mt not in CAL_MODES:
                 raise ValueError(f"unknown arm {arm}")
             out.update(bv_prior=(src, ap), frame_averaging_mode=CAL_MODES[mt])
-            if bv:
+            if bv.startswith("kof"):
+                fn, lam = bv[3:].split("_")
+                if fn != "L2" or mt != "frameuptake" or not src.endswith("his"):
+                    raise ValueError(f"unknown arm {arm}")
+                out.update(bv_trainable=True, bv_reg=fn, bv_lambda=float(lam), k_offsets=True)
+            elif bv:
                 fn, lam = bv[2:].split("_")
                 if fn not in ("L1", "L2"):
                     raise ValueError(f"unknown arm {arm}")
@@ -681,6 +746,54 @@ def write_p0_variants(out):
                   flush=True)
 
 
+def p1_prior(out, selection):
+    """p1 (see P1_ARMS) from a selection.csv of P1_SOURCE_ARM -> <out>/p0/<P1_VARIANT>/{logp0,lagrangian}_<ens>.npz."""
+    import shutil
+    import pandas as pd
+    from jaxent.src.analysis.frame_weights import validated_frame_weight_simplex
+    from jaxent.src.utils.hdf import load_optimization_history_from_file
+    if arm_settings(P1_SOURCE_ARM)["start"] != "uniform":
+        raise ValueError("P1_SOURCE_ARM must start at uniform (its 'prior' pick is the uniform weights)")
+    sel = pd.read_csv(selection)
+    sel = sel[(sel["arm"] == P1_SOURCE_ARM) & (sel["pool"] == "final") & (sel["rule"] == "D")]
+    d = out/"p0"/P1_VARIANT
+    d.mkdir(parents=True, exist_ok=True)
+    n_folds = len(folds_for(out, "blocks"))
+    info = dict(source_arm=P1_SOURCE_ARM, selection=str(Path(selection).resolve()),
+                selection_sha256=digest(selection), pool="final", rule="D", aggregate="arithmetic mean over folds",
+                ensembles={})
+    for ens in ENSEMBLES:
+        rows = sel[sel["ensemble"] == ens].sort_values("split_idx")
+        if list(rows["split_idx"]) != list(range(n_folds)):
+            raise ValueError(f"{ens}: expected one rule-D final pick per fold, got {list(rows['split_idx'])}")
+        specs = {s.run_id: s for s in build_specs(out, ensembles=(ens,), arms=(P1_SOURCE_ARM,))}
+        n = len(np.load(out/"p0"/POOL_P0_VARIANT/f"logp0_{ens}.npz")["logp0"])
+        ws, picks = [], []
+        for _, r in rows.iterrows():
+            if r["run_id"] == "prior":
+                w = np.full(n, 1.0/n)
+            else:
+                hist = load_optimization_history_from_file(str(specs[r["run_id"]].history_path))
+                state = hist.states[-1]
+                if int(state.step) != int(r["step"]):
+                    raise ValueError(f"{r['run_id']}: final step {state.step} != selected {r['step']}")
+                w = np.asarray(validated_frame_weight_simplex(state.params.frame_weight_simplex), float)
+                w = w/w.sum()
+            ess = 1.0/np.sum(w**2)/len(w)
+            if abs(ess-float(r["ESS"])) > 1e-6:
+                raise ValueError(f"{ens} fold {r['split_idx']}: ESS {ess} != selection {r['ESS']}")
+            ws.append(w)
+            picks.append(dict(split_idx=int(r["split_idx"]), run_id=r["run_id"], S=float(r["S"]), ESS=ess,
+                              rec=float(r["rec"])))
+        p1 = np.mean(ws, axis=0)
+        np.savez(d/f"logp0_{ens}.npz", logp0=np.log(p1), p0=p1, fold_weights=np.array(ws))
+        shutil.copy(out/"p0"/POOL_P0_VARIANT/f"lagrangian_{ens}.npz", d/f"lagrangian_{ens}.npz")
+        info["ensembles"][ens] = dict(picks=picks, ESS=float(1.0/np.sum(p1**2)/len(p1)))
+        print(f"[p1-prior] {ens}: p1 = mean of {len(ws)} picks, ESS {info['ensembles'][ens]['ESS']:.3f}", flush=True)
+    write_json(d/"p1_prior.json", info)
+    return info
+
+
 def calibrated_priors(fdir):
     """Median-calibrated BV priors (see CAL_ARMS) -> <out>/bv_priors.json and per-prior feature copies
     features/cal-<source>-<approach>-<mode>/features_<ens>.npz with k_int * exp(-delta)."""
@@ -728,6 +841,104 @@ def calibrated_priors(fdir):
     return priors
 
 
+def pooled_prior(out, name="cal-pool-offset"):
+    """Add the pooled-p0 offset prior <name> (a POOL_PRIORS key; see POOL_ARMS) to <out>/bv_priors.json and write
+    features/<name>-frame_uptake/features_<ens>.npz (k_int * exp(-delta), one delta for every ensemble).
+    Existing priors are left untouched; refuses to overwrite an existing entry."""
+    import dataclasses
+    from jaxent.src.analysis.bv_calibration import calibrate_bv_median, pool_frames
+    from jaxent.src.models.HDX.BV.features import BV_input_features
+    ppath = out/"bv_priors.json"
+    priors_file = json.loads(ppath.read_text())
+    exclude = POOL_PRIORS[name]
+    if name in priors_file["priors"]:
+        raise SystemExit(f"{name} already in {ppath}; delete it explicitly to recompute")
+    pfact = dict(np.loadtxt(DATA/"median.pfact"))
+    times = np.asarray(configured_model().params.timepoints, float).reshape(-1)
+    feats, res, w = {}, None, {}
+    for ens in ENSEMBLES:
+        feats[ens] = BV_input_features.load(str(FEATURES_SRC/f"features_{ens}.npz"))
+        r = [t["residues"][0] for t in json.loads((FEATURES_SRC/f"topology_{ens}.json").read_text())["topologies"]]
+        if res is not None and r != res:
+            raise ValueError("ensembles have different residues")
+        res = r
+        if not np.allclose(np.asarray(feats[ens].k_ints), np.asarray(feats[ENSEMBLES[0]].k_ints)):
+            raise ValueError("ensembles have different k_int")
+        lp = np.loadtxt(P0_HIERARCHY/POOL_P0_VARIANT/f"logp0_{ens}.txt", dtype=float)
+        w[ens] = np.exp(lp - lp.max())
+    excluded = sorted({r for lab in (EXCLUDE[exclude] if exclude else ()) for r in range(int(lab.split("-")[0]), int(lab.split("-")[1])+1)})
+    y = np.array([pfact.get(int(r), -1.0) for r in res])
+    mask = (y > 0) & ~np.isin(res, excluded)
+    h, a, wp = pool_frames([feats[e].heavy_contacts for e in ENSEMBLES], [feats[e].acceptor_contacts for e in ENSEMBLES],
+                           [w[e] for e in ENSEMBLES], mix=POOL_MIX)
+    c = calibrate_bv_median(h, a, y, mask, wp, "frame_uptake", "offset", k_ints=feats[ENSEMBLES[0]].k_ints,
+                            timepoints=times, bv_bc=BC, bv_bh=BH)
+    entry = dict(s=c.s, delta=c.delta, bv_bc=c.bv_bc, bv_bh=c.bv_bh, calibrated_mode="frame_uptake",
+                 target_median=c.target_median, model_median=c.model_median,
+                 uncalibrated_median=c.uncalibrated_median, n_residues=c.n_residues, n_at_bound=c.n_at_bound,
+                 pool=dict(p0_variant=POOL_P0_VARIANT, mix=dict(zip(ENSEMBLES, POOL_MIX)),
+                           excluded_residues=[int(r) for r in excluded if r in res], excluded_peptides=list(EXCLUDE[exclude]) if exclude else [],
+                           excluded_with_target=[int(r) for r, yy in zip(res, y) if yy > 0 and r in excluded]))
+    d = out/"features"/f"{name}-frame_uptake"
+    d.mkdir(parents=True, exist_ok=True)
+    for ens in ENSEMBLES:
+        k = np.asarray(feats[ens].k_ints, float)
+        dataclasses.replace(feats[ens], k_ints=np.asarray(k*np.exp(-c.delta), dtype=np.asarray(feats[ens].k_ints).dtype)
+                            ).save(str(d/f"features_{ens}.npz"))
+        (d/f"topology_{ens}.json").write_bytes((FEATURES_SRC/f"topology_{ens}.json").read_bytes())
+    priors_file["priors"][name] = {ens: {"frame_uptake": entry} for ens in ENSEMBLES}
+    priors_file.setdefault("added", {})[name] = dict(utc=datetime.now(timezone.utc).isoformat(),
+                                                                  git=git_head(), by="--phase pool-prior")
+    write_json(ppath, priors_file)
+    print(f"[pool-prior] {name}: delta {c.delta:+.4f} on {c.n_residues} residues "
+          f"(excluded with target: {entry['pool']['excluded_with_target']}); pool {POOL_P0_VARIANT} p0 {POOL_MIX}",
+          flush=True)
+    return entry
+
+
+def his_prior(out, name="cal-poolhis-offset"):
+    """Add <name> (a HIS_PRIORS key; see POOLHIS_ARMS): the features of its pooled prior with k_int *= exp(theta) on the His64
+    offset residues, theta and residues read from HIS_OFFSET_SUMMARY (fit_moprp_his_offset.py --region expfact0).
+    Refuses to overwrite an existing entry."""
+    import dataclasses
+    from jaxent.src.models.HDX.BV.features import BV_input_features
+    ppath = out/"bv_priors.json"
+    priors_file = json.loads(ppath.read_text())
+    base = HIS_PRIORS[name]
+    if name in priors_file["priors"]:
+        raise SystemExit(f"{name} already in {ppath}; delete it explicitly to recompute")
+    if base not in priors_file["priors"]:
+        raise SystemExit(f"{base} missing from {ppath}; run --phase pool-prior --prior {base} first")
+    summ = json.loads(HIS_OFFSET_SUMMARY.read_text())
+    if summ.get("region") != "expfact0":
+        raise ValueError(f"{HIS_OFFSET_SUMMARY} is not the expfact0 region run")
+    theta, region = float(summ["propka"]["theta_binding"]), [int(r) for r in summ["region_residues"]]
+    src, d = out/"features"/f"{base}-frame_uptake", out/"features"/f"{name}-frame_uptake"
+    d.mkdir(parents=True, exist_ok=True)
+    for ens in ENSEMBLES:
+        f = BV_input_features.load(str(src/f"features_{ens}.npz"))
+        res = [t["residues"][0] for t in json.loads((src/f"topology_{ens}.json").read_text())["topologies"]]
+        if not set(region) <= set(res):
+            raise ValueError(f"offset residues missing from {ens} topology")
+        k = np.asarray(f.k_ints)
+        fac = np.where(np.isin(res, region), np.exp(theta), 1.0)
+        dataclasses.replace(f, k_ints=np.asarray(np.asarray(k, float)*fac, dtype=k.dtype)).save(str(d/f"features_{ens}.npz"))
+        (d/f"topology_{ens}.json").write_bytes((src/f"topology_{ens}.json").read_bytes())
+    entry = {ens: {"frame_uptake": dict(priors_file["priors"][base][ens]["frame_uptake"],
+                                        his_offset=dict(theta=theta, residues=region, his=summ["propka"]["his"],
+                                                        mouse=summ["propka"]["mouse"], source=str(HIS_OFFSET_SUMMARY),
+                                                        pKa_binding=summ["propka"]["pKa_binding"],
+                                                        model_pKa=summ["propka"]["model_pKa"],
+                                                        weights_arm=summ["arm"]))}
+             for ens in ENSEMBLES}
+    priors_file["priors"][name] = entry
+    priors_file.setdefault("added", {})[name] = dict(utc=datetime.now(timezone.utc).isoformat(),
+                                                                     git=git_head(), by="--phase his-prior")
+    write_json(ppath, priors_file)
+    print(f"[his-prior] {name} (on {base}): theta {theta:+.4f} on residues {region}", flush=True)
+    return entry[ENSEMBLES[0]]["frame_uptake"]
+
+
 # ============================================================================ fit
 def configured_model(frame_averaging_mode="rate"):
     from jaxent.examples.common import loading
@@ -740,6 +951,19 @@ def configured_model(frame_averaging_mode="rate"):
     if not (np.isclose(np.asarray(p.bv_bc).item(), BC) and np.isclose(np.asarray(p.bv_bh).item(), BH)):
         raise ValueError("BV defaults are not 0.35 / 2.0")
     return model
+
+
+def rate_offset_groups(spec):
+    """(n_residues, 2) group matrix of a k_offsets arm, rows in feature order: column 0 every residue (global b0
+    shift), column 1 the His64 offset residues of the arm's bv prior."""
+    prior = arm_settings(spec.arm)["bv_prior"]
+    p = json.loads((Path(spec.output_dir)/"bv_priors.json").read_text())
+    his = p["priors"][f"cal-{prior[0]}-{prior[1]}"][spec.ensemble][spec.frame_averaging_mode]["his_offset"]["residues"]
+    res = [t["residues"][0] for t in
+           json.loads((spec.features_dir/f"topology_{spec.ensemble}.json").read_text())["topologies"]]
+    if not set(his) <= set(res):
+        raise ValueError("His offset residues missing from the feature topology")
+    return np.stack([np.ones(len(res)), np.isin(res, his).astype(float)], axis=1)
 
 
 def context(spec):
@@ -756,6 +980,15 @@ def context(spec):
         p = model.params
         model.params = dataclasses.replace(p, bv_bc=jnp.asarray([bc], dtype=jnp.asarray(p.bv_bc).dtype),
                                            bv_bh=jnp.asarray([bh], dtype=jnp.asarray(p.bv_bh).dtype))
+    if arm_settings(spec.arm)["k_offsets"]:
+        import jax.numpy as jnp
+        from jaxent.src.custom_types.key import m_key
+        from jaxent.src.models.HDX.BV.parameters import BV_offset_Model_Parameters
+        p = model.params
+        model.params = BV_offset_Model_Parameters(bv_bc=p.bv_bc, bv_bh=p.bv_bh, timepoints=p.timepoints,
+                                                  temperature=p.temperature,
+                                                  log_k_offsets=jnp.zeros(2, dtype=jnp.asarray(p.bv_bc).dtype))
+        model.forward[m_key("HDX_peptide")].set_rate_offset_groups(rate_offset_groups(spec))
     drop = set(excluded_rows(spec.arm))
     if drop:
         train = [d for d in train if int(d.top.fragment_index) not in drop]
@@ -822,7 +1055,8 @@ def run_fit(spec):
                                     "inner_step_size": settings["inner_step_size"]})
     bv = dict(optimize_bv_params=False)
     if settings["bv_trainable"]:
-        bv = dict(optimize_bv_params=True, trainable_model_parameters=frozenset({"bv_bc", "bv_bh"}))
+        bv = dict(optimize_bv_params=True, trainable_model_parameters=frozenset(
+            {"log_k_offsets"} if settings["k_offsets"] else {"bv_bc", "bv_bh"}))
         if settings["bv_reg"]:
             bv.update(regularization_losses=[{"name": f"model_params_{settings['bv_reg']}_loss"}],
                       bv_reg_scaling=settings["bv_lambda"])
@@ -937,7 +1171,11 @@ def conv_check_subset():
 # ============================================================================ main
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    ap.add_argument("--phase", choices=("prepare", "fit", "export-inputs"), default="prepare")
+    ap.add_argument("--phase", choices=("prepare", "fit", "export-inputs", "pool-prior", "his-prior",
+                                            "p1-prior"), default="prepare")
+    ap.add_argument("--prior", help="pool-prior: a POOL_PRIORS name (default cal-pool-offset); "
+                    "his-prior: a HIS_PRIORS name (default cal-poolhis-offset)")
+    ap.add_argument("--selection", type=Path, help=f"p1-prior: selection.csv holding {P1_SOURCE_ARM}")
     ap.add_argument("--split-type", choices=SPLIT_TYPES, default="blocks")
     ap.add_argument("--jobs", type=int, default=4)
     ap.add_argument("--cores", help="explicit comma-separated CPU list (2 per job)")
@@ -987,6 +1225,26 @@ def main():
         return
     if not manifest:
         ap.error("run --phase prepare first")
+    if args.phase == "pool-prior":
+        name = args.prior or "cal-pool-offset"
+        if name not in POOL_PRIORS:
+            ap.error(f"--prior must be one of {list(POOL_PRIORS)}")
+        manifest.setdefault("bv_priors_added", {})[name] = pooled_prior(args.output_dir, name)
+        write_json(mpath, manifest)
+        return
+    if args.phase == "his-prior":
+        name = args.prior or "cal-poolhis-offset"
+        if name not in HIS_PRIORS:
+            ap.error(f"--prior must be one of {list(HIS_PRIORS)}")
+        manifest.setdefault("bv_priors_added", {})[name] = his_prior(args.output_dir, name)
+        write_json(mpath, manifest)
+        return
+    if args.phase == "p1-prior":
+        if args.selection is None:
+            ap.error("--selection is required")
+        manifest.setdefault("p0_added", {})[P1_VARIANT] = p1_prior(args.output_dir, args.selection)
+        write_json(mpath, manifest)
+        return
     if manifest["optimization_code_sha256"] != fitting_code_sha256():
         changed = [k for k, v in fitting_code_sha256().items() if manifest["optimization_code_sha256"].get(k) != v]
         print(f"WARNING: fitting code changed since prepare: {changed}", flush=True)
