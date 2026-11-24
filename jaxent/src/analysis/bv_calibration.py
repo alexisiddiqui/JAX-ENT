@@ -167,3 +167,26 @@ def calibrate_bv_median(heavy_contacts, acceptor_contacts, target_log_pf, mask=N
                                model_median=float(np.median(e[m])), uncalibrated_median=uncal,
                                n_residues=int(m.sum()), n_at_bound=int(b[m].sum()), effective_log_pf=e,
                                at_bound=b)
+
+
+def pool_frames(heavy_contacts, acceptor_contacts, weights, mix=None):
+    """Pool several ensembles' frames into one weighted ensemble for ``calibrate_bv_median``.
+
+    heavy_contacts, acceptor_contacts: sequences of (n_residues, n_frames_e) arrays, one per ensemble, on the same
+    residues; weights: one frame-weight vector per ensemble (None = uniform; each is normalised); mix: ensemble
+    masses (default equal, normalised).  Returns (heavy, acceptor, weights) with frames concatenated and pooled
+    weights mix_e * w_{e,i}, so the pooled ensemble gives each ensemble the mass mix_e regardless of its frame count.
+    """
+    if not (len(heavy_contacts) == len(acceptor_contacts) == len(weights)) or len(heavy_contacts) == 0:
+        raise ValueError("need one heavy, acceptor and weight entry per ensemble")
+    hs = [np.asarray(h, dtype=float) for h in heavy_contacts]
+    as_ = [np.asarray(a, dtype=float) for a in acceptor_contacts]
+    for h, a in zip(hs, as_):
+        if h.ndim != 2 or h.shape != a.shape or h.shape[0] != hs[0].shape[0]:
+            raise ValueError("contacts must be (n_residues, n_frames) on the same residues for every ensemble")
+    m = np.full(len(hs), 1.0 / len(hs)) if mix is None else np.asarray(mix, dtype=float)
+    if m.shape != (len(hs),) or (m < 0).any() or m.sum() <= 0:
+        raise ValueError("mix must give one non-negative mass per ensemble")
+    m = m / m.sum()
+    w = np.concatenate([mk * _weights(wk, h.shape[1]) for mk, wk, h in zip(m, weights, hs)])
+    return np.concatenate(hs, axis=1), np.concatenate(as_, axis=1), w
