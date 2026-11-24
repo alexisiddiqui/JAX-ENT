@@ -90,6 +90,63 @@ register_pytree_node(
 )
 
 
+@dataclass(frozen=True, slots=True)
+class BV_offset_Model_Parameters(BV_Model_Parameters):
+    """BV parameters plus signed ln-rate offsets on groups of residues.
+
+    For the uptake forward pass (BV_uptake_ForwardPass) the intrinsic rate of residue r becomes
+    k_int[r] * exp(sum_g A[r, g] * log_k_offsets[g]), where the residue-by-group matrix A is configured on
+    the forward pass with set_rate_offset_groups. Example: a column of ones is a global ln k shift (an online
+    BV offset b0, with sign -delta); a 0/1 column on a few residues is a local shift (e.g. a protonation
+    offset). With all offsets at 0 the model equals BV_Model_Parameters.
+
+    log_k_offsets is a dynamic (trainable) slot and is not projected; select it with
+    trainable_model_parameters=frozenset({"log_k_offsets"}) to fit only the offsets. Only the uptake forward
+    pass applies the offsets.
+    """
+
+    log_k_offsets: Array = field(default_factory=lambda: jnp.zeros((0,)))
+
+    def __mul__(self, scalar: float | Array) -> "BV_offset_Model_Parameters":
+        scalar = jnp.asarray(scalar)
+        return BV_offset_Model_Parameters(
+            bv_bc=self.bv_bc * scalar,
+            bv_bh=self.bv_bh * scalar,
+            log_k_offsets=self.log_k_offsets * scalar,
+            timepoints=self.timepoints,
+            temperature=self.temperature,
+        )
+
+    __rmul__ = __mul__
+
+    def __sub__(self, other: "BV_offset_Model_Parameters") -> "BV_offset_Model_Parameters":
+        return BV_offset_Model_Parameters(
+            bv_bc=self.bv_bc - other.bv_bc,
+            bv_bh=self.bv_bh - other.bv_bh,
+            log_k_offsets=self.log_k_offsets - other.log_k_offsets,
+            timepoints=self.timepoints,
+            temperature=self.temperature,
+        )
+
+    def update_parameters(
+        self, new_params: "BV_offset_Model_Parameters"
+    ) -> "BV_offset_Model_Parameters":
+        return BV_offset_Model_Parameters(
+            bv_bc=new_params.bv_bc,
+            bv_bh=new_params.bv_bh,
+            log_k_offsets=new_params.log_k_offsets,
+            temperature=self.temperature,
+            timepoints=self.timepoints,
+        )
+
+
+register_pytree_node(
+    BV_offset_Model_Parameters,
+    BV_offset_Model_Parameters.tree_flatten,
+    BV_offset_Model_Parameters.tree_unflatten,
+)
+
+
 @dataclass(frozen=True, slots=True, init=False)
 class linear_BV_Model_Parameters(Model_Parameters):
     """Unconstrained parameters for the additive interval-hazard BV model.
