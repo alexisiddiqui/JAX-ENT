@@ -586,3 +586,252 @@ scored exactly as selection scores them. At δ = −3.300 with p0 weights it rep
   so the two never touch the same residue. "Without 60–75" removes only residues 61 and 66 from the 49 (−3.177 →
   −3.300). Estimated free θ at −3.177 ≈ 2.5 (1:1 trade, not refitted).
 - **Decision (user, 2026-11-23): keep the exPfact residue-PF median as the b0 target**; the fixed PROPKA θ applies.
+
+### 14d. Starting from p1 (2026-11-24)
+
+p1_ens = arithmetic mean over the 6 blocks folds of the rule-D final picks of
+`kl_hierCsoft_u_adam0.1_cal-pool-offset-frameuptake_xa2C` (soft restraint + KL(w‖uniform) from uniform, b0 −3.300,
+60-74 / 68-75 out of training; `--phase p1-prior`, `<campaign>/p0/hierC_p1/p1_prior.json`).  Folds 0/4 and 1/5 have
+the same training set once the two peptides are dropped, so they pick the same fit; Filtered folds 1/5 pick uniform.
+p1 recovery: MSAss 88.3 (ESS 0.82), Filtered 91.5 (ESS 0.55) — p0 98.2 / 97.9, uniform 73.3 / 80.8.
+Arms `kl_hierCp1soft_p0_adam0.1_cal-poolhis-offset-frameuptake[_kofL2_<l>]`: all 14 peptides, b0 −3.300 + PROPKA His
+offset, KL(w‖p1) from p1 + the hierC soft restraint.  1584 fits, all exit 0; selection
+`analysis/_moprp_p1_20261124`.  **Caveat:** p1 averages fits trained on every fold's held-out peptides (except
+60-74 / 68-75), so the held-out χ² below is not out-of-sample for the other 12 peptides.
+
+Rule D, final, recovery mean ± SD (min); held-out χ²/cell:
+
+| ensemble | start | fixed offsets | kof λ 0.01 | kof λ 0.1 | kof λ 1 |
+|---|---|---|---|---|---|
+| MSAss | p1 | 92.3 ± 3.4 (88.3); 6.20 | 91.2 ± 3.2 (88.3); 6.01 | 92.2 ± 3.4 (88.3); 6.14 | 92.0 ± 3.5 (88.3); 6.20 |
+| MSAss | p0 | 96.8 ± 3.2 (90.4); 6.28 | 97.8 ± 1.2 (95.3); 6.06 | 97.8 ± 0.9 (96.0); 6.18 | 96.6 ± 3.1 (90.5); 6.22 |
+| MSAss | uniform | 87.9 ± 8.7 (75.1); 6.28 | 86.3 ± 10.2 (73.3); 6.07 | 86.6 ± 10.3 (73.4); 6.25 | 87.4 ± 9.4 (73.4); 6.27 |
+| Filtered | p1 | 96.4 ± 2.9 (91.5); 6.07 | 94.5 ± 3.6 (91.5); 5.90 | 95.1 ± 3.5 (91.5); 6.02 | 95.6 ± 3.2 (91.5); 6.06 |
+| Filtered | p0 | 97.4 ± 1.8 (93.9); 6.28 | 97.2 ± 1.7 (93.8); 6.10 | 97.3 ± 1.5 (94.4); 6.24 | 97.5 ± 1.8 (93.9); 6.25 |
+| Filtered | uniform | 93.3 ± 7.4 (80.8); 6.27 | 88.5 ± 8.5 (80.8); 6.13 | 91.9 ± 8.6 (80.8); 6.24 | 94.5 ± 7.1 (80.9); 6.27 |
+
+Findings: from p1 every fit improves on p1 or stays at it (the minimum is p1 itself: folds 1/5, held-out C 60-101 /
+75-101, pick the start), so the worst fold is far above the uniform start's (88.3 / 91.5 vs 73–81) but recovery stays
+below the p0 start (MSAss −4.5, Filtered −1.0).  Picked offsets as in 14c: δ −3.21 to −3.30, θ 2.40–2.41.
+
+### 14e. Smaller offset penalties, λ 1e-3 / 1e-4 / 0 (2026-11-25)
+
+The step-3b online offsets (δ = −3.300 − o₀ on every residue, θ = +2.40 + o₁ on the 13 His64 residues; bc/bh fixed
+0.35 / 2.0) with λ 0.001, 0.0001 and 0 (no penalty: the L2 slot weight is 0), from the p0, uniform and p1 starts,
+soft restraint on.  Arms `KOF_SMALL_ARMS` (`<base>_cal-poolhis-offset-frameuptake_kofL2_<l>`, bases
+`kl_hierCsoft_{p0,u}_adam0.1`, `kl_hierCp1soft_p0_adam0.1`); 3564 fits, all exit 0 (23010 s, 10 jobs); selection
+`analysis/_moprp_kof_small_20261125`.  Table from `select_moprp_recipe_sidecars.py` summaries of
+`_moprp_step3b_kof_20261124`, `_moprp_p1_20261124` and this run.
+
+Rule D, final, recovery mean ± SD (min); held-out χ²/cell (p1 rows: not out-of-sample, see 14d):
+
+| ensemble | start | fixed | λ 1 | λ 0.1 | λ 0.01 | λ 0.001 | λ 0.0001 | λ 0 |
+|---|---|---|---|---|---|---|---|---|
+| MSAss | p0 | 96.8 (90.4); 6.28 | 96.6 (90.5); 6.22 | 97.8 (96.0); 6.18 | 97.8 (95.3); 6.06 | 97.5 (94.0); 5.74 | 96.9 (93.8); 5.56 | 96.5 ± 2.4 (93.0); 5.51 |
+| MSAss | uniform | 87.9 (75.1); 6.28 | 87.4 (73.4); 6.27 | 86.6 (73.4); 6.25 | 86.3 (73.3); 6.07 | 80.1 (73.3); 5.81 | 79.6 (73.3); 5.61 | 79.5 ± 9.6 (73.3); 5.56 |
+| MSAss | p1 | 92.3 (88.3); 6.20 | 92.0 (88.3); 6.20 | 92.2 (88.3); 6.14 | 91.2 (88.3); 6.01 | 90.3 (88.3); 5.66 | 90.0 (88.3); 5.51 | 89.8 ± 2.5 (88.3); 5.46 |
+| Filtered | p0 | 97.4 (93.9); 6.28 | 97.5 (93.9); 6.25 | 97.3 (94.4); 6.24 | 97.2 (93.8); 6.10 | 97.4 (94.1); 5.78 | 97.7 (95.4); 5.60 | 97.8 ± 1.0 (95.9); 5.55 |
+| Filtered | uniform | 93.3 (80.8); 6.27 | 94.5 (80.9); 6.26 | 91.9 (80.8); 6.24 | 88.5 (80.8); 6.12 | 86.9 (80.8); 5.75 | 86.9 (80.8); 5.58 | 86.9 ± 9.4 (80.8); 5.54 |
+| Filtered | p1 | 96.4 (91.5); 6.07 | 95.6 (91.5); 6.06 | 95.1 (91.5); 6.02 | 94.5 (91.5); 5.90 | 93.8 (91.5); 5.58 | 93.8 (91.5); 5.44 | 93.9 ± 3.8 (91.5); 5.40 |
+
+Held-out flags fall from ≈12 (fixed) to ≈10.3 (λ 0) from every start.
+
+Picked offsets (λ ≤ 0.001): rule D picks the start (S = 0, offsets at 0) in folds 1, 3 and 5 for every arm, so δ and
+θ move only in folds 0, 2 and 4.  Per fold (0 / 2 / 4), nearly the same from all three starts and both ensembles:
+
+| λ | δ | θ |
+|---|---|---|
+| 0.001 | −3.14…−3.16 / −2.89…−3.03 / −3.10…−3.13 | 2.50–2.53 / 2.54–2.57 / 2.40 |
+| 0.0001 | −3.03…−3.08 / −2.76…−2.93 / −3.06…−3.09 | 2.70–2.74 / 2.79–2.88 / 2.40 |
+| 0 | −3.01…−3.07 / −2.73…−2.91 / −3.05…−3.08 | 2.75–2.80 / 2.85–2.99 / 2.40 |
+
+Findings: freeing the offsets lowers the held-out χ² steadily (≈6.2–6.3 → 5.4–5.55), with similar shifts in δ and θ
+(δ up to +0.57, θ up to +0.6 ln units); the offsets are set by the data, not by the start.  Recovery does not follow
+the χ²: flat from p0, −2.5 from p1, and clearly worse from uniform (MSAss 87.9 → 79.5, Filtered 93.3 → 86.9).
+Next (user, 2026-11-25): the same grid without the soft restraint, λ 0.001 / 0.0001 skipped (14f).
+
+### 14f. Without the soft restraint (2026-11-25)
+
+`NOSOFT_ARMS`: the 14c/14d/14e grid (fixed offsets; kofL2 λ 1, 0.1, 0.01, 0) from the three starts with the
+`level_logit_gaussian_loss` slot removed; regulariser, start and p0 file unchanged, so p0_hierC and p1 still carry
+the hierC levels through KL(w‖start).  Bases `kl_hierC_p0_adam0.1` (existing exact-p0 base), `kl_hierC_u_adam0.1` and
+`kl_hierCp1_p0_adam0.1` (new; p0_variant kept only so selection reports the level ΔG).  5940 fits, 10 jobs,
+`<campaign>/fit_nosoft.log`, arm list `<campaign>/nosoft_arms.txt`, manifest backup `manifest.before_nosoft_20261125.json`.
+
+5940 fits, all exit 0.  A machine reboot (2026-11-25 ≈22:41) stopped the run at 4051; resumed (`fit_nosoft_resume.log`,
+1889 fits, 19167 s).  Five Filtered `kl_hierC_u_adam0.1_..._kofL2_0.1` result files were half-written at the reboot and
+still passed the resume check (it checks only that the files exist); moved to `<campaign>/_corrupt_reboot_20261125/`,
+refitted (`fit_nosoft_repair.log`); every other no-restraint HDF5 opens.  Selection `analysis/_moprp_nosoft_20261126`.
+
+Rule D, final, recovery mean ± SD (min); held-out χ²/cell; restraint on → off.  Level ΔG = mean over folds at the picks
+(kcal/mol; targets PUF1-type 2.16 ± 0.2, PUF2-type 3.03 ± 0.5):
+
+| ensemble | start | λ | recovery on → off | held-out χ² on → off | flags on → off | ΔG PUF1 on → off | ΔG PUF2 on → off |
+|---|---|---|---|---|---|---|---|
+| MSAss | p0 | fixed | 96.8 (90.4) → 97.1 (94.6) | 6.28 → 6.24 | 11.7 → 12.0 | 2.15 → 2.24 | 3.03 → 3.96 |
+| MSAss | p0 | 0.01 | 97.8 (95.3) → 97.7 (94.8) | 6.06 → 6.05 | 11.3 → 11.5 | 2.16 → 2.18 | 3.06 → 3.68 |
+| MSAss | p0 | 0 | 96.5 (93.0) → 97.6 (94.4) | 5.51 → 5.54 | 10.7 → 10.7 | 2.15 → 2.21 | 3.00 → 3.40 |
+| MSAss | uniform | fixed | 87.9 (75.1) → 75.8 (73.0) | 6.28 → 6.68 | 11.8 → 15.3 | 1.53 → 0.86 | 2.53 → 2.30 |
+| MSAss | uniform | 0.01 | 86.3 (73.3) → 74.5 (73.3) | 6.07 → 6.40 | 12.2 → 15.3 | 1.49 → 0.81 | 2.39 → 2.00 |
+| MSAss | uniform | 0 | 79.5 (73.3) → 73.5 (73.3) | 5.56 → 5.77 | 11.2 → 13.3 | 1.17 → 0.77 | 1.89 → 1.53 |
+| MSAss | p1 | fixed | 92.3 (88.3) → 88.3 (86.0) | 6.20 → 6.24 | 11.8 → 12.2 | 1.78 → 1.43 | 2.79 → 2.84 |
+| MSAss | p1 | 0.01 | 91.2 (88.3) → 88.6 (88.3) | 6.01 → 6.03 | 10.8 → 11.2 | 1.69 → 1.45 | 2.73 → 2.80 |
+| MSAss | p1 | 0 | 89.8 (88.3) → 88.3 (88.1) | 5.46 → 5.50 | 10.3 → 10.7 | 1.63 → 1.42 | 2.55 → 2.43 |
+| Filtered | p0 | fixed | 97.4 (93.9) → 97.1 (94.7) | 6.28 → 6.28 | 12.5 → 12.7 | 2.16 → 2.13 | 3.06 → 3.38 |
+| Filtered | p0 | 0.01 | 97.2 (93.8) → 97.4 (94.7) | 6.10 → 6.10 | 11.3 → 11.3 | 2.16 → 2.19 | 3.05 → 3.31 |
+| Filtered | p0 | 0 | 97.8 (95.9) → 97.4 (94.6) | 5.55 → 5.56 | 10.3 → 10.3 | 2.15 → 2.21 | 3.04 → 3.28 |
+| Filtered | uniform | fixed | 93.3 (80.8) → 81.7 (80.4) | 6.27 → 6.36 | 12.5 → 12.8 | 1.76 → 1.08 | 2.94 → 2.92 |
+| Filtered | uniform | 0.01 | 88.5 (80.8) → 81.0 (80.7) | 6.12 → 6.17 | 11.7 → 12.2 | 1.49 → 1.04 | 2.69 → 2.59 |
+| Filtered | uniform | 0 | 86.9 (80.8) → 80.8 (80.5) | 5.54 → 5.62 | 10.7 → 11.3 | 1.37 → 1.02 | 2.55 → 2.30 |
+| Filtered | p1 | fixed | 96.4 (91.5) → 92.4 (91.4) | 6.07 → 6.11 | 12.0 → 12.5 | 2.00 → 1.70 | 3.04 → 3.40 |
+| Filtered | p1 | 0.01 | 94.5 (91.5) → 91.8 (91.4) | 5.90 → 5.93 | 11.0 → 11.7 | 1.81 → 1.56 | 2.89 → 2.83 |
+| Filtered | p1 | 0 | 93.9 (91.5) → 91.5 (91.4) | 5.40 → 5.43 | 10.2 → 10.8 | 1.72 → 1.53 | 2.81 → 2.70 |
+
+λ 1 and 0.1 follow the fixed / 0.01 rows; full table (all λ, ESS, per-fold δ/θ) in
+`analysis/_moprp_nosoft_20261126/restraint_on_off.md`, written by `restraint_on_off_table.py` there.  Picked δ / θ are the same with and without the
+restraint (folds 0/2/4 at λ 0: δ −2.85…−3.11, θ 2.63–2.99; fold 4 θ 2.40; folds 1/3/5 pick the start from λ ≤ 0.01).
+
+Findings: (1) from p0 the restraint changes nothing in recovery or χ² (KL(w‖p0) already holds the levels; without it
+PUF2-type ΔG drifts up to 3.3–4.0, within or just beyond the ±0.5 error at ≥ 1σ).  (2) From uniform the restraint is
+what moves the weights: without it recovery stays at the uniform start (MSAss ≈ 73–76, Filtered ≈ 81, SD < 3.5,
+ESS 87–100 %), PUF1-type ΔG ≈ 0.8–1.1 vs the 2.16 target, and held-out χ² is worse (MSAss +0.2…+0.4, flags +2…+3.5).
+So the data alone do not pull uniform toward the folded/PUF1 split; the measured levels do.  (3) From p1 the fits stay
+at p1 (recovery ≈ p1's own 88.3 / 91.5); the restraint adds 1.5–4 points on top.  (4) The offsets are set by the data,
+independent of the restraint.
+
+### 14g. Fixed-weight BV fit at the pooled p2 weights (2026-11-27)
+
+> **SUPERSEDED (2026-11-27).** This fit uses every peptide with no splits and no held-out selection, which is not
+> what was asked for. Kept for the record only; the cross-validated fit is 14h.
+
+p2_ens (`--phase p2-prior`, `<campaign>/p0/hierC_p2`, built by the generalised `fold_mean_prior`, which reproduces p1
+exactly): mean over the 6 blocks folds of the rule-D final picks of `kl_hierCp1soft_p0_adam0.1_cal-poolhis-offset-
+frameuptake` (p1 start, fixed offsets, soft restraint; user).  A 'prior' pick is the arm's start (p1; MSAss folds 1/5).
+p2 recovery / ESS: MSAss 92.7 / 0.54, Filtered 97.1 / 0.25.  Both ensembles pooled 50/50 (`pool_frames`); bc, bh fitted
+by σ-weighted least squares on the uptake at fixed weights (`bv_calibration.fit_bv_uptake`, new; L-BFGS-B, analytic
+gradient, Gauss–Newton SE; tests `jaxent/tests/unit/analysis/test_bv_fit_uptake.py`), frame_uptake averaging,
+δ −3.300 and θ +2.40 fixed (the cal-poolhis-offset k_int).  Script `analysis/fit_moprp_bv_p2.py`, output
+`analysis/_moprp_bv_p2_20261127` (summary.json, per_peptide.csv, chi2_surface.npz, bv_fit_p2.png).  The library
+forward equals the selection forward (`Scorer.pred_general`) to 1e-10 for both ensembles.
+
+| peptides | bc ± SE | bh ± SE | corr | pooled χ²/cell 0.35/2.0 → fit | MSAss | Filtered |
+|---|---|---|---|---|---|---|
+| all 14 | 0.416 ± 0.008 | 0.92 ± 0.21 | −0.94 | 5.83 → 5.07 | 5.95 → 5.13 | 5.72 → 5.01 |
+| without 60-74 / 68-75 | 0.412 ± 0.008 | 1.12 ± 0.23 | −0.93 | 6.28 → 5.34 | 6.42 → 5.42 | 6.15 → 5.28 |
+
+SE assume the given σ; scaled to χ²/dof they are ≈ 2.3× larger (bc ± 0.02, bh ± 0.5).  Findings: bc rises ~0.06 and bh
+falls ~1, along a long bc–bh valley (corr −0.94): the data fix one combination well (bc) and bh only loosely.  With
+θ in the model, 60-74 / 68-75 no longer drive the fit (both sets agree within 1 SE).  The fit helps the N-terminal
+peptides (11-26, 27-31, 32-45) and 83-90 but makes 5-10, 75-82, 75-84 and 82-101 worse; χ²/cell stays ≈ 5, so the
+remaining misfit is not a bc/bh setting.
+Šidák flags (α 0.05, t_n over the fitted cells: 3.67 for 210, 3.63 for 180), start → fit: all 14 MSAss 20 → 21,
+Filtered 18 → 22; without the two peptides MSAss 19 → 23, Filtered 17 → 24.  The least-squares fit lowers χ² by
+shaving the largest outliers (11-26 6 → 4, 27-31 5 → 4, 83-90 6 → 5) but creates new flags at the C-terminus (75-82
+0 → 2–4, 82-101 0 → 4–6): by the flag count (rule D's first criterion) the fitted bc/bh are no better than 0.35/2.0.
+No held-out test (p2 inherits p1's leakage; all peptides in the fit).
+
+### 14h. Cross-validated BV fit at the pooled p2(p1) weights (2026-11-27)
+
+Script `jaxent/examples/2_CrossValidation/analysis/fit_moprp_bv_p2_cv.py`; output
+`analysis/_moprp_bv_p2_cv_20261127/` (`summary.md`, `picks.csv`, `candidates.csv`, `folds.json`, `bv_fit_p2_cv.png`).
+p2(p1) weights, pooled 50/50, fixed; δ −3.300 and θ fixed; frame_uptake. Candidates per fold: ridge fits on the
+training peptides, mean z² + λ·Σ((x − default)/default)², λ ∈ {0, 1e-4 … 1e3} plus the default 0.35 / 2.0. Held-out
+scoring on the pooled prediction; rule D = fewest Šidák flags, then min ½Σz² (no ESS filter; KL is constant). The
+library `fit_bv_uptake` gained the `l2` option (test added). For the 12-peptide set, 60-74 / 68-75 are dropped from the
+same folds.
+
+| split type | set | folds | bc (D) | bh (D) | flags D / default / free | held-out χ²/cell D / default / free |
+|---|---|---|---|---|---|---|
+| blocks | all14 | 6 | 0.370 ± 0.020 | 1.66 ± 0.46 | 59 / 73 / 142 | 5.47 / 6.01 / 7.23 |
+| blocks | x60-74_68-75 | 6 | 0.364 ± 0.017 | 1.77 ± 0.27 | 57 / 71 / 132 | 5.82 / 6.36 / 7.93 |
+| seq-cluster strat. | all14 | 3 | 0.354 ± 0.004 | 2.00 ± 0.00 | 36 / 38 / 57 | 6.08 / 6.20 / 5.71 |
+| seq-cluster strat. | x60-74_68-75 | 3 | 0.367 ± 0.024 | 1.87 ± 0.24 | 34 / 36 / 56 | 5.81 / 6.21 / 5.76 |
+
+- The free fit does not transfer. Trained on the N-terminal block, bh goes to 0 (bc 0.435). Trained on the C-terminal
+  block, bh goes to 3.5–4.1. In both cases held-out flags are far worse than the default.
+- Rule D stays at or near the default. It moves only in folds that hold out the N-terminal region (bc 0.37–0.40,
+  bh 1.0–1.8; flags 16 → 11–12). Folds holding out the C-terminal region pick the default or λ = 1e3.
+- bc and bh trade off along one ridge (bc up, bh down), so the data constrain one combination only.
+
+**sequence_cluster_stratified check.** The splitter runs, and its folds are valid peptide-disjoint partitions, but it
+degenerates on 14 peptides:
+- n_strata = randint(2, max(2, n//5)) is always 2 for clusters of 3, 3 and 8 groups. "Alternating strata" therefore
+  splits each cluster at its median uptake, so training sees only one uptake half of each region. This is a split by
+  protection level, not a stratified one.
+- Over 200 seeds there are only 8 partitions (4 mirror pairs), for both 14 and 12 peptides.
+- The campaign's 3 folds: fold 1 is the mirror of fold 0, and fold 2 differs from fold 0 only in the 27-45 cluster.
+- 60-74, 68-75, 75-79 and 95-101 (the high-uptake half of 62-101) always land in the same set.
+
+**Pair splits (2026-11-27).** The library `sequence_cluster_stratified_split` gained an opt-in `strata="pairs"` mode.
+The default `"alternating"` is unchanged, and the campaign's existing folds reproduce exactly, so aSyn is unaffected;
+tests are added. In pairs mode, peptides are sorted by mean uptake, value neighbours are paired, and one peptide of
+each pair goes to train. `n_clusters=1` gives `stratified_pairs` (sequence ignored); `n_clusters=3` gives
+`sequence_cluster_pairs`. The runner's `--phase splits` writes 3 mirror-distinct partitions × 2 directions = 6 folds
+each, into `datasplits/{stratified_pairs,sequence_cluster_pairs}`. The BV CV over all four split types is in
+`analysis/_moprp_bv_p2_cv4_20261127/`:
+
+| split type | set | bc (D) | bh (D) | flags D / default / free | held-out χ²/cell D / default / free |
+|---|---|---|---|---|---|
+| stratified_pairs | all14 | 0.365 ± 0.014 | 1.88 ± 0.20 | 64 / 69 / 94 | 5.47 / 5.83 / 5.66 |
+| stratified_pairs | x60-74_68-75 | 0.378 ± 0.027 | 1.53 ± 0.72 | 61 / 71 / 89 | 5.75 / 6.23 / 6.08 |
+| sequence_cluster_pairs | all14 | 0.369 ± 0.028 | 1.59 ± 0.73 | 64 / 70 / 107 | 5.62 / 5.78 / 6.79 |
+| sequence_cluster_pairs | x60-74_68-75 | 0.362 ± 0.014 | 1.87 ± 0.22 | 63 / 69 / 103 | 5.82 / 6.15 / 7.75 |
+
+All four split types agree. The free fit is worse than the default on held-out flags. Rule D picks the default or
+something close to it, saving 5–10 flags in total. The large bh SDs come from single folds where rule D slides along
+the bc/bh ridge to bh ≈ 0.2 (e.g. stratified_pairs x2 fold 0, sequence_cluster_pairs all14 fold 4).
+
+### 14i. Rate-offset models and per-group θ (2026-11-27)
+
+- `fit_moprp_rate_models_p2_cv.py` → `analysis/_moprp_rate_models_p2_cv_20261127/`: three models, BV only, offsets
+  only (o0, o1) and BV + offsets, each fitted under the same CV and rule D. The library gained `bv_uptake(...,
+  rate_offset_groups, log_k_offsets)` and `fit_bv_offset_uptake`, with tests. All three models end close to the
+  default, and BV + offsets overfits most. The global offset o0 picks are consistently negative (≈ −0.16).
+- `fit_moprp_theta_groups_p2.py` → `analysis/_moprp_theta_groups_p2_20261127/`: θ as one value, as 3 regions
+  (62-69 / 70-74 / 75) or per residue (13), estimated (A) from uptake with CV and (B) from exPfact lnPF = 0 with
+  θ_r = lnPF_BV,r + δ.
+  - (A): splitting θ does not change held-out flags or χ². The picks stay near 2.40 except on the blocks folds,
+    where the fold SDs are large.
+  - (B): the mean θ over the 13 residues is 2.52 (mean-rate lnPF), agreeing with the uptake picks (2.49–2.52) and
+    with PROPKA (2.40). Per residue: 62–69 ≈ 3.5–4.8, 70–73 ≈ 1.2–2.1, 74–75 ≈ −1.5. Because exPfact's 0 may be a
+    floor, these are lower bounds.
+
+### 14j. His64 offset scaled by distance, per frame, from PROPKA (2026-11-28)
+
+Script `fit_moprp_his_distance_p2.py`; output `analysis/_moprp_his_distance_exact_p2_20261128/`. The approximate-θ
+run is kept in `_moprp_his_distance_p2_20261128/` and gives near-identical results.
+
+Model: θ_r,i = s · θ_i · min(1, (d0_i/d_r,i) e^(−(d_r,i − d0_i)/λ_D)).
+- θ_i is the exact linkage at pD 4, ln[(1 + 10^(6.5 − 4)) / (1 + 10^(pKa_i − 4))]. Its mean is 2.38 for MSAss and
+  2.44 for Filtered.
+- d is the distance from each residue's amide N to the His64 ring centroid, per frame. d0_i is His64's own amide
+  distance in that frame.
+- λ_D = 21.5 Å, from I ≈ 20 mM: 20 mM sodium acetate at pD 4, as in Moulick 2015; the ionic strength is derived,
+  not stated in the paper.
+- The library forward and fitter gained per-frame offset maps, with tests.
+
+Results:
+- **Uptake CV.** The pure PROPKA scaling (s = 1) is worse than the single θ on the 13 residues: blocks flags 78
+  vs 61, held-out χ² 6.19 vs 5.34. Fitting s (≈ 1.3–1.5) narrows the gap but does not close it (71 / 5.72).
+  Applying the offset to all residues is much worse (≈ 106 flags, χ² ≈ 7.4); o0 has to compensate with −0.5 to −0.8.
+- **exPfact.** At s = 1 the effective θ is ≈ 1.0–1.9 on 62–69 (exPfact needs 3.5–4.8) and ≈ 0.7–1.0 on 70–75.
+  The best-matching s is 2.11. The PROPKA magnitude is about half of what exPfact implies near His64, and the
+  falloff is too gentle.
+
+### 14k. Reweighting from p2(p1), with and without the soft restraint (2026-11-28/29)
+
+Arms `kl_hierCp2soft_p0_adam0.1_cal-poolhis-offset-frameuptake` and `kl_hierCp2_p0_adam0.1_cal-poolhis-offset-frameuptake`
+(KL(w‖p2) from p2, fixed offsets, blocks folds, 792 fits). Selection is in `analysis/_moprp_p2_rw_20261128/`.
+
+Rule D, final states: recovery % mean ± SD (min), ESS, held-out χ²/cell, mean flags.
+| start | restraint | MSAss rec | MSAss ESS | MSAss χ² / flags | Filtered rec | Filtered ESS | Filtered χ² / flags |
+|---|---|---|---|---|---|---|---|
+| p2 (prior) | – | 92.7 | 0.54 | – | 97.1 | 0.25 | – |
+| p2 | soft | 94.3 ± 1.1 (92.4) | 0.36 | 6.11 / 11.5 | 97.4 ± 0.4 (96.9) | 0.22 | 5.89 / 11.3 |
+| p2 | none | 92.9 ± 0.7 (92.5) | 0.48 | 6.12 / 12.0 | 97.3 ± 0.2 (97.1) | 0.21 | 5.88 / 11.5 |
+| p1 | soft | 93.6 ± 3.1 (87.8) | 0.43 | 6.19 / 11.5 | 96.3 ± 2.7 (91.0) | 0.24 | 6.05 / 11.7 |
+| p1 | none | 89.1 ± 2.8 (85.8) | 0.58 | 6.22 / 11.8 | 92.7 ± 2.2 (91.1) | 0.37 | 6.09 / 12.3 |
+
+Without the restraint, p2 barely moves: 4 of 6 MSAss folds pick the smallest S. With it, MSAss recovery rises
+by +1.4. Filtered is unchanged either way. Held-out χ² and flags are the same with and without the restraint.
+p2's held-out numbers are not out-of-sample, because p2 was built from blocks-fold picks.
