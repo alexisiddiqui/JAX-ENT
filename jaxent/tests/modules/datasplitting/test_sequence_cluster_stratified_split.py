@@ -137,3 +137,44 @@ def test_peptide_disjoint_rejects_remove_overlap():
     with pytest.raises(ValueError, match="remove_overlap"):
         make_splitter(overlapping_peptides()).sequence_cluster_stratified_split(peptide_disjoint=True,
                                                                                remove_overlap=True)
+
+
+@pytest.mark.parametrize("n_clusters", [1, 3])
+@pytest.mark.parametrize("seed", [0, 42, 84])
+def test_pairs_split_each_value_pair_one_each_way(n_clusters, seed):
+    """strata='pairs': within each cluster, value-sorted neighbours (0-1, 2-3, ...) land on opposite sides."""
+    data = overlapping_peptides()
+    splitter = make_splitter(data, seed)
+    train, val = splitter.sequence_cluster_stratified_split(n_clusters=n_clusters, peptide_disjoint=True,
+                                                            strata="pairs")
+    fi = lambda dps: {int(d.top.fragment_index) for d in dps}
+    tr, va = fi(train), fi(val)
+    assert tr.isdisjoint(va) and tr | va == set(range(len(data)))
+    assert len(splitter.last_cluster_strata) == n_clusters
+    starts = np.array([min(d.top.residues) for d in data], float)
+    ends = np.array([max(d.top.residues) for d in data], float)
+    vals = np.array([np.mean(d.dfrac) for d in data])
+    for info in splitter.last_cluster_strata:
+        lo, hi = info["span"]
+        members = [i for i in range(len(data)) if starts[i] >= lo and ends[i] <= hi]
+        assert len(members) == info["n_groups"]
+        order = sorted(members, key=lambda i: (vals[i], starts[i]))
+        assert [i in tr for i in order] == info["train_by_value"]
+        for j in range(0, len(order) - 1, 2):
+            assert (order[j] in tr) != (order[j + 1] in tr)
+
+
+def test_pairs_gives_many_partitions_where_alternating_gives_few():
+    data = overlapping_peptides()[:14]
+    fi = lambda dps: tuple(sorted(int(d.top.fragment_index) for d in dps))
+    parts = {mode: {fi(make_splitter(data, s).sequence_cluster_stratified_split(
+        n_clusters=3, peptide_disjoint=True, strata=mode)[0]) for s in range(60)} for mode in ("alternating", "pairs")}
+    assert len(parts["pairs"]) > 2 * len(parts["alternating"])
+
+
+def test_default_strata_unchanged():
+    a = make_splitter(residue_pfs(), 7).sequence_cluster_stratified_split(groups=segment_of)
+    b = make_splitter(residue_pfs(), 7).sequence_cluster_stratified_split(groups=segment_of, strata="alternating")
+    assert residues(a[0]) == residues(b[0])
+    with pytest.raises(ValueError, match="strata"):
+        make_splitter(residue_pfs()).sequence_cluster_stratified_split(strata="bogus")

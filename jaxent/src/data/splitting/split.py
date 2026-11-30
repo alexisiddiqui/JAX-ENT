@@ -1579,6 +1579,7 @@ class DataSplitter:
         remove_overlap: bool = False,
         groups: Optional[Callable[[ExpD_Datapoint], Hashable]] = None,
         peptide_disjoint: bool = False,
+        strata: str = "alternating",
     ) -> tuple[list[ExpD_Datapoint], list[ExpD_Datapoint]]:
         """
         Sequence-cluster, then stratified-deterministic split within each cluster.
@@ -1598,6 +1599,12 @@ class DataSplitter:
              sort its groups by value; n_strata = random.randint(2, max(2, n_groups // 5)) (capped at
              n_groups); equal-ish strata; first stratum -> train or val by random.choice; alternate
            (one random stream through the clusters; a single-group cluster goes to train/val by random.choice)
+           With ``strata="pairs"`` instead: sorted groups are paired with their uptake neighbour (0-1, 2-3, ...)
+           and each pair sends one member to train and the other to val by random.choice; an odd last group
+           goes to train/val by random.choice.  Every cluster then has train and val groups across its whole value
+           range (with few groups per cluster "alternating" degenerates to n_strata = 2, i.e. a cut at the
+           cluster's median value).  ``n_clusters=1`` with ``strata="pairs"`` is a plain stratified split that
+           ignores sequence position.
         5. Merge topologies, optionally remove overlaps, filter dataset and validate (retry with seed + 1).
            With ``peptide_disjoint=True`` the step-4 assignment is returned as is (dataset order): every
            datapoint is in exactly one set.  The default re-selects every datapoint that touches the merged
@@ -1610,6 +1617,7 @@ class DataSplitter:
             groups: Optional callable mapping a datapoint to a hashable group key
             peptide_disjoint: Return the group assignment directly (no residue-region re-selection);
                 overlapping train and val datapoints may share residues.  Not combinable with remove_overlap.
+            strata: "alternating" (default, step 4) or "pairs" (value-neighbour pairs split one each way).
 
         Returns:
             Tuple of (training_datapoints, validation_datapoints)
@@ -1636,6 +1644,8 @@ class DataSplitter:
             )
         if peptide_disjoint and remove_overlap:
             raise ValueError("peptide_disjoint returns the assignment as is; remove_overlap must be False")
+        if strata not in ("alternating", "pairs"):
+            raise ValueError(f"strata must be 'alternating' or 'pairs', got {strata!r}")
 
         # Step 1-2: Groups with sequence span and mean value (first-seen order; duplicates collapse)
         members: dict[Hashable, list[ExpD_Datapoint]] = {}
@@ -1677,6 +1687,22 @@ class DataSplitter:
                     dict(cluster=int(c), n_groups=1, n_strata=1, first_stratum_train=is_train)
                 )
                 continue
+            if strata == "pairs":
+                to_train = []
+                for j in range(0, n - 1, 2):
+                    first = random.choice([True, False])
+                    to_train += [first, not first]
+                if n % 2:
+                    to_train.append(random.choice([True, False]))
+                train_keys.update(keys[i] for i, t in zip(idx, to_train) if t)
+                self.last_cluster_strata.append(
+                    dict(cluster=int(c), span=(int(spans[idx, 0].min()), int(spans[idx, 1].max())),
+                         n_groups=n, strata="pairs", n_pairs=n // 2, odd_group=bool(n % 2),
+                         train_by_value=[bool(t) for t in to_train])
+                )
+                print(f"  cluster {c}: residues {int(spans[idx, 0].min())}-{int(spans[idx, 1].max())}, "
+                      f"{n} groups, {n // 2} value pairs split one each way")
+                continue
             n_strata = min(random.randint(2, max(2, n // 5)), n)
             sizes = [n // n_strata + (1 if s < n % n_strata else 0) for s in range(n_strata)]
             first_train = random.choice([True, False])
@@ -1712,7 +1738,7 @@ class DataSplitter:
                 final_train_data, final_val_data,
                 lambda: self.sequence_cluster_stratified_split(
                     n_clusters=n_clusters, remove_overlap=remove_overlap, groups=groups,
-                    peptide_disjoint=peptide_disjoint),
+                    peptide_disjoint=peptide_disjoint, strata=strata),
             )
         merged_train_topologies = self._merge_topologies_by_chain(
             [d.top for d in selected_train_data], self.check_trim, "train_seqclu_strat"
@@ -1753,7 +1779,7 @@ class DataSplitter:
             self.random_seed += 1
             random.seed(self.random_seed)
             return self.sequence_cluster_stratified_split(
-                n_clusters=n_clusters, remove_overlap=remove_overlap, groups=groups
+                n_clusters=n_clusters, remove_overlap=remove_overlap, groups=groups, strata=strata
             )
 
     def _validated_or_retry(self, train_data, val_data, retry):
