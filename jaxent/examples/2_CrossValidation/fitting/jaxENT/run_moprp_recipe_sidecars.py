@@ -241,18 +241,54 @@ START_BASES["kl_hierCp1soft_p0_adam0.1"] = dict(regulariser="p0", start="p0", p0
 ARM_INNER_STEP["kl_hierCp1soft_p0_adam0.1"] = 0.1
 P1_ARMS = ("kl_hierCp1soft_p0_adam0.1_cal-poolhis-offset-frameuptake",) + tuple(
     f"kl_hierCp1soft_p0_adam0.1_cal-poolhis-offset-frameuptake_kofL2_{lam:g}" for lam in POOLHIS_BV_LAMBDAS)
+# p2 (2026-11-27, user): the same fold mean of the rule-D final picks, of the p1-start arm with fixed offsets + the
+# soft restraint (all 14 peptides, b0 -3.300 + PROPKA His offset); written by --phase p2-prior to <out>/p0/hierC_p2.
+# Used for a fixed-weight BV fit (analysis/fit_moprp_bv_p2.py); inherits p1's leakage (see the NB above).
+P2_VARIANT = "hierC_p2"
+P2_SOURCE_ARM = P1_ARMS[0]
+# Step 3b, smaller penalties (2026-11-25, user): the online offsets with lambda 1e-3, 1e-4 and 0 (no penalty: the L2
+# slot weight is 0), from all three starts (p0, uniform, p1), to see where the data take delta and theta.
+KOF_SMALL_LAMBDAS = (0.001, 0.0001, 0.0)
+KOF_SMALL_ARMS = tuple(f"{a}_kofL2_{lam:g}" for a in (*POOLHIS_ARMS, P1_ARMS[0]) for lam in KOF_SMALL_LAMBDAS)
+# Without the soft restraint (2026-11-25, user): the step-3b grid (fixed offsets and online offsets, lambda 1, 0.1,
+# 0.01, 0; 1e-3 / 1e-4 skipped, user) from the same three starts with the level_logit_gaussian_loss slot removed.
+# Regulariser, start and p0 file are unchanged (KL(w||p0_hierC) from p0_hierC; KL(w||uniform) from uniform;
+# KL(w||p1) from p1), so p0 / p1 still carry the hierC levels through the KL, only the per-step restraint goes.
+# kl_hierC_p0_adam0.1 is the existing exact-p0 base; the two new bases keep a p0_variant only so selection can still
+# report the level dG at the picks (the restraint itself is off: soft_levels False).
+START_BASES["kl_hierC_u_adam0.1"] = dict(regulariser="uniform", start="uniform", p0_variant="hierC")
+START_BASES["kl_hierCp1_p0_adam0.1"] = dict(regulariser="p0", start="p0", p0_variant=P1_VARIANT)
+ARM_INNER_STEP["kl_hierC_u_adam0.1"] = ARM_INNER_STEP["kl_hierCp1_p0_adam0.1"] = 0.1
+NOSOFT_LAMBDAS = (1.0, 0.1, 0.01, 0.0)
+NOSOFT_ARMS = tuple(f"{b}_cal-poolhis-offset-frameuptake{k}"
+                    for b in ("kl_hierC_p0_adam0.1", "kl_hierC_u_adam0.1", "kl_hierCp1_p0_adam0.1")
+                    for k in ("", *(f"_kofL2_{lam:g}" for lam in NOSOFT_LAMBDAS)))
+# p2 reweighting (2026-11-28, user): KL(w || p2) from p2, fixed offsets (b0 -3.300, PROPKA His theta 2.40, BV 0.35 / 2.0),
+# all 14 peptides, frame_uptake, blocks folds; with and without the soft level restraint.  p2 inherits p1's leakage
+# (built from blocks-fold picks, so it has seen every held-out peptide).
+START_BASES["kl_hierCp2soft_p0_adam0.1"] = dict(regulariser="p0", start="p0", p0_variant=P2_VARIANT, soft_levels=True)
+START_BASES["kl_hierCp2_p0_adam0.1"] = dict(regulariser="p0", start="p0", p0_variant=P2_VARIANT)
+ARM_INNER_STEP["kl_hierCp2soft_p0_adam0.1"] = ARM_INNER_STEP["kl_hierCp2_p0_adam0.1"] = 0.1
+P2_ARMS = tuple(f"{b}_cal-poolhis-offset-frameuptake" for b in ("kl_hierCp2soft_p0_adam0.1", "kl_hierCp2_p0_adam0.1"))
 # Pooled priors: name -> EXCLUDE key whose residues are left out of the medians (None = none left out).
 POOL_PRIORS = {"cal-pool-offset": POOL_EXCLUDE, "cal-poolall-offset": None}
 # His-offset priors: name -> the pooled prior they are built on.
 HIS_PRIORS = {"cal-poolhis-offset": "cal-pool-offset", "cal-poolallhis-offset": "cal-poolall-offset"}
 ALL_ARMS = (ARMS + EXTRA_ARMS + CAL_ARMS + START_ARMS + tuple(a for a in FU_ARMS if a not in CAL_ARMS) + HIER_ARMS
             + FIX_ARMS + XA2C_ARMS + SOFT_ARMS + SOFT_XA2C_ARMS + SINGLE_SOFT_ARMS + POOL_ARMS + POOLHIS_ARMS
-            + POOLALLHIS_ARMS + POOLHIS_BV_ARMS + POOLHIS_KOF_ARMS + P1_ARMS)
+            + POOLALLHIS_ARMS + POOLHIS_BV_ARMS + POOLHIS_KOF_ARMS + P1_ARMS
+            + KOF_SMALL_ARMS + NOSOFT_ARMS + P2_ARMS)
 RECIPE_INPUTS = EXPERIMENT/"data"/"MoPrP_recipe_inputs"   # tracked delta + dG p0 (exported from STUDY)
-SPLIT_TYPES = ("blocks", "sequence_cluster_stratified")
+SPLIT_TYPES = ("blocks", "sequence_cluster_stratified", "stratified_pairs", "sequence_cluster_pairs")
+# pair splits (user, 2026-11-27; --phase splits): DataSplitter.sequence_cluster_stratified_split(strata="pairs",
+# peptide_disjoint=True): peptides sorted by mean uptake, value neighbours paired, one of each pair to train.
+# stratified_pairs = one cluster (sequence position ignored); sequence_cluster_pairs = N_CLUSTERS clusters.
+# N_PAIR_PARTITIONS distinct partitions (mirrors excluded), each used in both directions -> 6 folds as the blocks.
 N_CLUSTERS = 3
 N_STRAT_FOLDS = 3
 MIN_SPLIT_SIZE = 4
+PAIR_SPLITS = {"stratified_pairs": 1, "sequence_cluster_pairs": N_CLUSTERS}
+N_PAIR_PARTITIONS = 3
 BC, BH = 0.35, 2.0
 PEPTIDE_TRIM = 2
 SIGMA_FLOOR = 0.0586
@@ -614,6 +650,65 @@ def stratified_folds(data, labels, sig):
     raise ValueError(f"only {len(folds)} distinct stratified folds in 50 seeds")
 
 
+def pair_folds(data, labels, sig, n_clusters):
+    """Pair-strata folds: seeds 42*k until N_PAIR_PARTITIONS partitions distinct up to mirroring, each used in
+    both directions (train/val swapped) -> 2 * N_PAIR_PARTITIONS folds."""
+    from jaxent.examples.common import loading
+    from jaxent.src.data.loader import ExpD_Dataloader
+    from jaxent.src.data.splitting.split import DataSplitter
+    with contextlib.redirect_stdout(io.StringIO()):
+        _, topology = loading.load_features_and_topology(str(FEATURES_SRC), ENSEMBLES[0])
+    folds, seen = [], set()
+    for k in range(200):
+        sp = DataSplitter(train_size=0.5, dataset=ExpD_Dataloader(data=data), common_residues=set(topology),
+                          peptide_trim=PEPTIDE_TRIM, centrality=False, check_trim=True, random_seed=42*k,
+                          min_split_size=MIN_SPLIT_SIZE)
+        with contextlib.redirect_stdout(io.StringIO()):
+            tr, va = sp.sequence_cluster_stratified_split(n_clusters=n_clusters, peptide_disjoint=True, strata="pairs")
+        tr = sorted(int(d.top.fragment_index) for d in tr)
+        va = sorted(int(d.top.fragment_index) for d in va)
+        if sorted(tr+va) != list(range(len(data))):
+            raise ValueError("pair split is not a partition of the peptides")
+        if tuple(tr) in seen:
+            continue
+        seen.update((tuple(tr), tuple(va)))
+        name = f"pairs{n_clusters}_seed{sp.random_seed}"
+        for a, b, d in ((tr, va, "a"), (va, tr, "b")):
+            folds.append(dict(split=name, heldout=f"{d} val: "+",".join(labels[i] for i in b), seed_requested=42*k,
+                              seed_used=sp.random_seed, direction=d, train_rows=a, val_rows=b,
+                              train=[labels[i] for i in a], val=[labels[i] for i in b],
+                              H=float(len(a)/np.sum(1/sig[a]**2)), cluster_strata=sp.last_cluster_strata))
+        if len(folds) == 2*N_PAIR_PARTITIONS:
+            return folds
+    raise ValueError(f"only {len(folds)//2} distinct pair partitions in 200 seeds")
+
+
+def write_pair_splits(out):
+    """--phase splits: write datasplits/<pair split type>/{split_00k, folds.json}; existing splits untouched."""
+    from jaxent.src.custom_types.datapoint import ExpD_Datapoint
+    dexp, wts, segs, labels, times = source_data()
+    sig = sigma_pep(wts)
+    data = peptide_dataset(dexp, segs)
+    ds = out/"datasplits"
+    save = lambda items, stem: ExpD_Datapoint.save_list_to_files(items, json_path=str(stem)+"_topology.json",
+                                                                  csv_path=str(stem)+"_dfrac.csv")
+    rec = {}
+    for split_type, nc in PAIR_SPLITS.items():
+        if (ds/split_type).exists():
+            raise FileExistsError(f"{ds/split_type} exists; move it aside to regenerate")
+        folds = pair_folds(data, labels, sig, nc)
+        for k, f in enumerate(folds):
+            sd = ds/split_type/f"split_{k:03d}"
+            sd.mkdir(parents=True, exist_ok=True)
+            save([data[i] for i in f["train_rows"]], sd/"train")
+            save([data[i] for i in f["val_rows"]], sd/"val")
+            print(f"[splits] {split_type} fold {k} ({f['split']} {f['direction']}): train {f['train']} | val {f['val']}",
+                  flush=True)
+        write_json(ds/split_type/"folds.json", [dict(f, split_idx=k) for k, f in enumerate(folds)])
+        rec[split_type] = dict(n_clusters=nc, n_folds=len(folds), strata="pairs", peptide_disjoint=True)
+    return rec
+
+
 def peptide_dataset(dexp, segs):
     """All 14 peptides as HDX_peptide datapoints, fragment_index = dexp column order."""
     import jaxent.src.interfaces.topology as pt
@@ -748,30 +843,50 @@ def write_p0_variants(out):
 
 def p1_prior(out, selection):
     """p1 (see P1_ARMS) from a selection.csv of P1_SOURCE_ARM -> <out>/p0/<P1_VARIANT>/{logp0,lagrangian}_<ens>.npz."""
+    return fold_mean_prior(out, selection, P1_SOURCE_ARM, P1_VARIANT)
+
+
+def p2_prior(out, selection):
+    """p2 (see P2_VARIANT) from a selection.csv of P2_SOURCE_ARM -> <out>/p0/<P2_VARIANT>/{logp0,lagrangian}_<ens>.npz."""
+    return fold_mean_prior(out, selection, P2_SOURCE_ARM, P2_VARIANT)
+
+
+def fold_mean_prior(out, selection, source_arm, variant):
+    """Arithmetic mean over the blocks folds of source_arm's rule-D final picks -> <out>/p0/<variant>/
+    {logp0,lagrangian}_<ens>.npz (+ <variant>_prior.json).  A 'prior' pick is the arm's start weights (uniform, or
+    its p0 file); the lagrangian file (level indicators for the soft restraint) is copied from POOL_P0_VARIANT."""
     import shutil
     import pandas as pd
     from jaxent.src.analysis.frame_weights import validated_frame_weight_simplex
     from jaxent.src.utils.hdf import load_optimization_history_from_file
-    if arm_settings(P1_SOURCE_ARM)["start"] != "uniform":
-        raise ValueError("P1_SOURCE_ARM must start at uniform (its 'prior' pick is the uniform weights)")
+    st = arm_settings(source_arm)
     sel = pd.read_csv(selection)
-    sel = sel[(sel["arm"] == P1_SOURCE_ARM) & (sel["pool"] == "final") & (sel["rule"] == "D")]
-    d = out/"p0"/P1_VARIANT
+    sel = sel[(sel["arm"] == source_arm) & (sel["pool"] == "final") & (sel["rule"] == "D")]
+    d = out/"p0"/variant
     d.mkdir(parents=True, exist_ok=True)
     n_folds = len(folds_for(out, "blocks"))
-    info = dict(source_arm=P1_SOURCE_ARM, selection=str(Path(selection).resolve()),
+    info = dict(source_arm=source_arm, selection=str(Path(selection).resolve()),
                 selection_sha256=digest(selection), pool="final", rule="D", aggregate="arithmetic mean over folds",
                 ensembles={})
     for ens in ENSEMBLES:
         rows = sel[sel["ensemble"] == ens].sort_values("split_idx")
         if list(rows["split_idx"]) != list(range(n_folds)):
             raise ValueError(f"{ens}: expected one rule-D final pick per fold, got {list(rows['split_idx'])}")
-        specs = {s.run_id: s for s in build_specs(out, ensembles=(ens,), arms=(P1_SOURCE_ARM,))}
+        specs = {s.run_id: s for s in build_specs(out, ensembles=(ens,), arms=(source_arm,))}
         n = len(np.load(out/"p0"/POOL_P0_VARIANT/f"logp0_{ens}.npz")["logp0"])
+        if st["start"] == "uniform":
+            start_w = np.full(n, 1.0/n)
+        elif st["start"] == "p0":
+            start_w = np.exp(np.asarray(np.load(next(iter(specs.values())).p0_path)["logp0"], float))
+            start_w = start_w/start_w.sum()
+        else:
+            raise ValueError(f"{source_arm}: unsupported start {st['start']}")
+        if len(start_w) != n:
+            raise ValueError(f"{ens}: start weights have {len(start_w)} frames, expected {n}")
         ws, picks = [], []
         for _, r in rows.iterrows():
             if r["run_id"] == "prior":
-                w = np.full(n, 1.0/n)
+                w = start_w
             else:
                 hist = load_optimization_history_from_file(str(specs[r["run_id"]].history_path))
                 state = hist.states[-1]
@@ -785,12 +900,12 @@ def p1_prior(out, selection):
             ws.append(w)
             picks.append(dict(split_idx=int(r["split_idx"]), run_id=r["run_id"], S=float(r["S"]), ESS=ess,
                               rec=float(r["rec"])))
-        p1 = np.mean(ws, axis=0)
-        np.savez(d/f"logp0_{ens}.npz", logp0=np.log(p1), p0=p1, fold_weights=np.array(ws))
+        pm = np.mean(ws, axis=0)
+        np.savez(d/f"logp0_{ens}.npz", logp0=np.log(pm), p0=pm, fold_weights=np.array(ws))
         shutil.copy(out/"p0"/POOL_P0_VARIANT/f"lagrangian_{ens}.npz", d/f"lagrangian_{ens}.npz")
-        info["ensembles"][ens] = dict(picks=picks, ESS=float(1.0/np.sum(p1**2)/len(p1)))
-        print(f"[p1-prior] {ens}: p1 = mean of {len(ws)} picks, ESS {info['ensembles'][ens]['ESS']:.3f}", flush=True)
-    write_json(d/"p1_prior.json", info)
+        info["ensembles"][ens] = dict(picks=picks, ESS=float(1.0/np.sum(pm**2)/len(pm)))
+        print(f"[{variant}] {ens}: mean of {len(ws)} picks, ESS {info['ensembles'][ens]['ESS']:.3f}", flush=True)
+    write_json(d/("p1_prior.json" if variant == P1_VARIANT else f"{variant}_prior.json"), info)
     return info
 
 
@@ -1172,10 +1287,11 @@ def conv_check_subset():
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--phase", choices=("prepare", "fit", "export-inputs", "pool-prior", "his-prior",
-                                            "p1-prior"), default="prepare")
+                                            "p1-prior", "p2-prior", "splits"), default="prepare")
     ap.add_argument("--prior", help="pool-prior: a POOL_PRIORS name (default cal-pool-offset); "
                     "his-prior: a HIS_PRIORS name (default cal-poolhis-offset)")
-    ap.add_argument("--selection", type=Path, help=f"p1-prior: selection.csv holding {P1_SOURCE_ARM}")
+    ap.add_argument("--selection", type=Path,
+                    help=f"p1-prior / p2-prior: selection.csv holding {P1_SOURCE_ARM} / {P2_SOURCE_ARM}")
     ap.add_argument("--split-type", choices=SPLIT_TYPES, default="blocks")
     ap.add_argument("--jobs", type=int, default=4)
     ap.add_argument("--cores", help="explicit comma-separated CPU list (2 per job)")
@@ -1243,6 +1359,16 @@ def main():
         if args.selection is None:
             ap.error("--selection is required")
         manifest.setdefault("p0_added", {})[P1_VARIANT] = p1_prior(args.output_dir, args.selection)
+        write_json(mpath, manifest)
+        return
+    if args.phase == "splits":
+        manifest.setdefault("splits_added", {}).update(write_pair_splits(args.output_dir))
+        write_json(mpath, manifest)
+        return
+    if args.phase == "p2-prior":
+        if args.selection is None:
+            ap.error("--selection is required")
+        manifest.setdefault("p0_added", {})[P2_VARIANT] = p2_prior(args.output_dir, args.selection)
         write_json(mpath, manifest)
         return
     if manifest["optimization_code_sha256"] != fitting_code_sha256():
