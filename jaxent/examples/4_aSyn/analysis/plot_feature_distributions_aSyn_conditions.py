@@ -1137,7 +1137,7 @@ def plot_free_energy_landscape_per_metric(
     n_per_cluster: np.ndarray | None,
     cfg: ExperimentConfig,
     output_dir: Path,
-    gridsize: int = 20,
+    gridsize: int = 24,
     ref_ratios: dict[str, tuple[float, float]] | None = None,
     weight_aggregation: str = "mean",
 ) -> None:
@@ -1167,11 +1167,11 @@ def plot_free_energy_landscape_per_metric(
                     ha="center", va="center", fontsize=10, color="red")
             ax.set_xticks([])
             ax.set_yticks([])
-            ax.set_title(condition, fontsize=11, fontweight="bold")
+            ax.set_title(display_condition(condition), fontsize=12, fontweight="bold")
             continue
 
         # Hexbin with weighted sums per bin
-        hb = ax.hexbin(x, y, C=weights, reduce_C_function=np.sum, gridsize=gridsize,
+        hb = ax.hexbin(x, y, C=weights, reduce_C_function=np.sum, gridsize=gridsize, extent=HEX_EXTENT,
                        mincnt=1, cmap="YlGnBu_r", edgecolors="none")
         last_hb = hb
 
@@ -1192,7 +1192,7 @@ def plot_free_energy_landscape_per_metric(
         ax.plot(triangle_x, triangle_y, "k--", lw=1.5, zorder=5)
 
         # Vertex labels with white stroke
-        label_kw = dict(fontsize=10, zorder=6,
+        label_kw = dict(fontsize=11, zorder=6,
                         path_effects=[matplotlib.patheffects.Stroke(linewidth=3, foreground='white'),
                                        matplotlib.patheffects.Normal()])
         ax.text(0, 1.04, r"Rod", ha="center", **label_kw)
@@ -1205,18 +1205,19 @@ def plot_free_energy_landscape_per_metric(
         # Axes limits and labels
         ax.set_xlim(-0.08, 1.12)
         ax.set_ylim(0.42, 1.10)
-        ax.set_xlabel(r"$I_1/I_3$", fontsize=11)
-        if col_idx == 0:
-            ax.set_ylabel(r"$I_2/I_3$", fontsize=11)
+        ax.set_xlabel(r"$I_1/I_3$", fontsize=13)
+        ax.tick_params(labelsize=11)
+        ax.set_ylabel(r"$I_2/I_3$", fontsize=13)
 
-        ax.set_title(condition, fontsize=11, fontweight="bold", pad=10)
+        ax.set_title(display_condition(condition), fontsize=12, fontweight="bold", pad=10)
         # ax.grid(True, color="lightgray", lw=0.5, zorder=0)
 
         _overlay_references(ax, ref_ratios, is_legend=(col_idx == 0))
 
     # Shared colorbar from last valid hexbin
     if last_hb is not None:
-        cbar = fig.colorbar(last_hb, ax=axes, pad=0.02, shrink=0.8)
+        cbar = fig.colorbar(last_hb, ax=axes, pad=0.02, shrink=1.0, aspect=25)
+        cbar.ax.tick_params(labelsize=11)
         cbar.set_label(r"$\Delta F / k_BT$", fontsize=12)
         cbar.set_ticks(range(9))
 
@@ -1226,6 +1227,15 @@ def plot_free_energy_landscape_per_metric(
     fig.savefig(out_path, dpi=300, bbox_inches="tight")
     plt.close(fig)
     print(f"Saved {out_path}")
+
+
+# Fixed hexbin extent (I1/I3, I2/I3 shape triangle) so hex size is independent of data range; the four free-energy
+# plots default to gridsize 24 on it (2026-12-02), about the resolution the old data-fitted gridsize-20 grids had.
+HEX_EXTENT = (0.0, 1.0, 0.5, 1.0)
+
+
+def display_condition(name: str) -> str:
+    return name.replace("_", "-")
 
 
 TRIS_CONTACTS_NPZ: Path | None = None  # set from --tris-contacts-npz
@@ -1238,7 +1248,7 @@ def plot_free_energy_difference_per_metric(
     n_per_cluster: np.ndarray | None,
     cfg: ExperimentConfig,
     output_dir: Path,
-    gridsize: int = 20,
+    gridsize: int = 24,
     ref_ratios: dict[str, tuple[float, float]] | None = None,
     weight_aggregation: str = "mean",
     vmax: float = 2.0,
@@ -1257,7 +1267,7 @@ def plot_free_energy_difference_per_metric(
 
     # Compute reference (unweighted) free energy on a temporary figure
     fig_tmp, ax_tmp = plt.subplots()
-    hb_ref = ax_tmp.hexbin(x, y, gridsize=gridsize, mincnt=1, cmap="YlGnBu_r", edgecolors="none")
+    hb_ref = ax_tmp.hexbin(x, y, gridsize=gridsize, extent=HEX_EXTENT, mincnt=1, cmap="YlGnBu_r", edgecolors="none")
     counts_ref = hb_ref.get_array().copy()
     plt.close(fig_tmp)
 
@@ -1279,11 +1289,11 @@ def plot_free_energy_difference_per_metric(
                     ha="center", va="center", fontsize=10, color="red")
             ax.set_xticks([])
             ax.set_yticks([])
-            ax.set_title(condition, fontsize=11, fontweight="bold")
+            ax.set_title(display_condition(condition), fontsize=12, fontweight="bold")
             continue
 
         # Hexbin with weighted sums per bin
-        hb = ax.hexbin(x, y, C=weights, reduce_C_function=np.sum, gridsize=gridsize,
+        hb = ax.hexbin(x, y, C=weights, reduce_C_function=np.sum, gridsize=gridsize, extent=HEX_EXTENT,
                        mincnt=1, cmap="PuOr", edgecolors="none")
         last_hb = hb
 
@@ -1307,7 +1317,7 @@ def plot_free_energy_difference_per_metric(
         ax.plot(triangle_x, triangle_y, "k--", lw=1.5, zorder=5)
 
         # Vertex labels with white stroke
-        label_kw = dict(fontsize=10, zorder=6,
+        label_kw = dict(fontsize=11, zorder=6,
                         path_effects=[matplotlib.patheffects.Stroke(linewidth=3, foreground='white'),
                                        matplotlib.patheffects.Normal()])
         ax.text(0, 1.04, r"Rod", ha="center", **label_kw)
@@ -1320,18 +1330,19 @@ def plot_free_energy_difference_per_metric(
         # Axes limits and labels
         ax.set_xlim(-0.08, 1.12)
         ax.set_ylim(0.42, 1.10)
-        ax.set_xlabel(r"$I_1/I_3$", fontsize=11)
-        if col_idx == 0:
-            ax.set_ylabel(r"$I_2/I_3$", fontsize=11)
+        ax.set_xlabel(r"$I_1/I_3$", fontsize=13)
+        ax.tick_params(labelsize=11)
+        ax.set_ylabel(r"$I_2/I_3$", fontsize=13)
 
-        ax.set_title(condition, fontsize=11, fontweight="bold", pad=10)
+        ax.set_title(display_condition(condition), fontsize=12, fontweight="bold", pad=10)
         # ax.grid(True, color="lightgray", lw=0.5, zorder=0)
 
         _overlay_references(ax, ref_ratios, is_legend=(col_idx == 0))
 
     # Shared colorbar from last valid hexbin
     if last_hb is not None:
-        cbar = fig.colorbar(last_hb, ax=axes, pad=0.02, shrink=0.8, extend="both")
+        cbar = fig.colorbar(last_hb, ax=axes, pad=0.02, shrink=1.0, aspect=25, extend="both")
+        cbar.ax.tick_params(labelsize=11)
         cbar.set_label(r"$\Delta\Delta F / k_BT$ (weighted − unweighted)", fontsize=12)
 
     fig.suptitle(f"Free Energy Difference (Weighted − Unweighted) — {metric_name}",
@@ -1352,7 +1363,7 @@ def plot_free_energy_difference_vs_reference_per_metric(
     reference: str = "Tris_only",
     vmax: float = 1.0,
     min_frames: int = 100,
-    gridsize: int = 20,
+    gridsize: int = 24,
     ref_ratios: dict[str, tuple[float, float]] | None = None,
     weight_aggregation: str = "mean",
 ) -> None:
@@ -1374,7 +1385,7 @@ def plot_free_energy_difference_vs_reference_per_metric(
 
     def binned(weights):
         fig_tmp, ax_tmp = plt.subplots()
-        hb = ax_tmp.hexbin(x, y, C=weights, reduce_C_function=np.sum, gridsize=gridsize, mincnt=1)
+        hb = ax_tmp.hexbin(x, y, C=weights, reduce_C_function=np.sum, gridsize=gridsize, extent=HEX_EXTENT, mincnt=1)
         out = hb.get_array().copy(), hb.get_offsets().copy()
         plt.close(fig_tmp)
         return out
@@ -1390,13 +1401,13 @@ def plot_free_energy_difference_vs_reference_per_metric(
         w = condition_weights[condition]
         if w is None:
             ax.text(0.5, 0.5, f"No data for {condition}", transform=ax.transAxes, ha="center", va="center", color="red")
-            ax.set_title(f"{condition} − {reference}", fontsize=11, fontweight="bold")
+            ax.set_title(f"{display_condition(condition)} − {display_condition(reference)}", fontsize=12, fontweight="bold")
             continue
         p_c, _ = binned(np.asarray(w, float) / np.sum(w))
         with np.errstate(divide="ignore", invalid="ignore"):
             diff = -np.log(p_c / p_ref)
         diff = np.where(n_bin >= min_frames, diff, np.nan)
-        hb = ax.hexbin(x, y, C=np.ones(n_frames), reduce_C_function=np.sum, gridsize=gridsize, mincnt=1,
+        hb = ax.hexbin(x, y, C=np.ones(n_frames), reduce_C_function=np.sum, gridsize=gridsize, extent=HEX_EXTENT, mincnt=1,
                        cmap="PuOr", edgecolors="none")
         if not np.allclose(hb.get_offsets(), offsets):
             raise RuntimeError("hexbin grids differ between reference and condition")
@@ -1404,7 +1415,7 @@ def plot_free_energy_difference_vs_reference_per_metric(
         hb.get_cmap().set_bad("0.85")
         last_hb = hb
         ax.plot([0, 1, 0.5, 0], [1, 1, 0.5, 1], "k--", lw=1.5, zorder=5)
-        label_kw = dict(fontsize=10, zorder=6,
+        label_kw = dict(fontsize=11, zorder=6,
                         path_effects=[matplotlib.patheffects.Stroke(linewidth=3, foreground='white'),
                                       matplotlib.patheffects.Normal()])
         ax.text(0, 1.04, r"Rod", ha="center", **label_kw)
@@ -1412,15 +1423,16 @@ def plot_free_energy_difference_vs_reference_per_metric(
         ax.text(0.5, 0.46, r"Disk", ha="center", **label_kw)
         ax.plot([0.5, 1], [0.5, 1], color="gray", lw=1, ls=":", alpha=0.7, zorder=4)
         ax.set_xlim(-0.08, 1.12); ax.set_ylim(0.42, 1.10)
-        ax.set_xlabel(r"$I_1/I_3$", fontsize=11)
-        if col_idx == 0:
-            ax.set_ylabel(r"$I_2/I_3$", fontsize=11)
-        ax.set_title(f"{condition} − {reference}", fontsize=11, fontweight="bold", pad=10)
+        ax.set_xlabel(r"$I_1/I_3$", fontsize=13)
+        ax.tick_params(labelsize=11)
+        ax.set_ylabel(r"$I_2/I_3$", fontsize=13)
+        ax.set_title(f"{display_condition(condition)} − {display_condition(reference)}", fontsize=12, fontweight="bold", pad=10)
         _overlay_references(ax, ref_ratios, is_legend=(col_idx == 0))
     if last_hb is not None:
-        cbar = fig.colorbar(last_hb, ax=axes, pad=0.02, shrink=0.8)
-        cbar.set_label(rf"$\Delta F / k_BT$ (condition − {reference}); grey: < {min_frames} frames", fontsize=11)
-    fig.suptitle(f"Free energy difference between conditions (vs {reference}) — {metric_name}",
+        cbar = fig.colorbar(last_hb, ax=axes, pad=0.02, shrink=1.0, aspect=25)
+        cbar.ax.tick_params(labelsize=11)
+        cbar.set_label(rf"$\Delta F / k_BT$ (condition − {display_condition(reference)}); grey: < {min_frames} frames", fontsize=12)
+    fig.suptitle(f"Free energy difference between conditions (vs {display_condition(reference)}) — {metric_name}",
                  fontsize=13, fontweight="bold")
     out_path = output_dir / f"free_energy_difference_vs_{reference}_{metric_name}.png"
     fig.savefig(out_path, dpi=300, bbox_inches="tight")
@@ -1433,7 +1445,7 @@ def plot_free_energy_uncertainty_per_metric(
     shape_axes: np.ndarray,
     cfg: ExperimentConfig,
     output_dir: Path,
-    gridsize: int = 20,
+    gridsize: int = 24,
     ref_ratios: dict[str, tuple[float, float]] | None = None,
     vmax: float = 2.0,
 ) -> None:
@@ -1460,7 +1472,7 @@ def plot_free_energy_uncertainty_per_metric(
                     ha="center", va="center", fontsize=10, color="red")
             ax.set_xticks([])
             ax.set_yticks([])
-            ax.set_title(condition, fontsize=11, fontweight="bold")
+            ax.set_title(display_condition(condition), fontsize=12, fontweight="bold")
             continue
 
         # Compute free energy for each replicate using a temporary figure
@@ -1468,7 +1480,7 @@ def plot_free_energy_uncertainty_per_metric(
         for rep_weights in reps:
             fig_tmp, ax_tmp = plt.subplots()
             hb_tmp = ax_tmp.hexbin(x, y, C=rep_weights, reduce_C_function=np.sum,
-                                   gridsize=gridsize, mincnt=1, edgecolors="none")
+                                   gridsize=gridsize, extent=HEX_EXTENT, mincnt=1, edgecolors="none")
             wc = hb_tmp.get_array().copy()
             plt.close(fig_tmp)
             with np.errstate(divide="ignore", invalid="ignore"):
@@ -1481,7 +1493,7 @@ def plot_free_energy_uncertainty_per_metric(
         F_std = np.std(F_stack, axis=0)
 
         # Draw on the panel using the first replicate's hexbin structure
-        hb = ax.hexbin(x, y, C=reps[0], reduce_C_function=np.sum, gridsize=gridsize,
+        hb = ax.hexbin(x, y, C=reps[0], reduce_C_function=np.sum, gridsize=gridsize, extent=HEX_EXTENT,
                        mincnt=1, cmap="Reds", edgecolors="none")
         last_hb = hb
         hb.set_array(F_std)
@@ -1492,7 +1504,7 @@ def plot_free_energy_uncertainty_per_metric(
         triangle_y = [1, 1, 0.5, 1]
         ax.plot(triangle_x, triangle_y, "k--", lw=1.5, zorder=5)
 
-        label_kw = dict(fontsize=10, zorder=6,
+        label_kw = dict(fontsize=11, zorder=6,
                         path_effects=[matplotlib.patheffects.Stroke(linewidth=3, foreground='white'),
                                        matplotlib.patheffects.Normal()])
         ax.text(0, 1.04, r"Rod", ha="center", **label_kw)
@@ -1502,16 +1514,17 @@ def plot_free_energy_uncertainty_per_metric(
         ax.plot([0.5, 1], [0.5, 1], color="gray", lw=1, ls=":", alpha=0.7, zorder=4)
         ax.set_xlim(-0.08, 1.12)
         ax.set_ylim(0.42, 1.10)
-        ax.set_xlabel(r"$I_1/I_3$", fontsize=11)
-        if col_idx == 0:
-            ax.set_ylabel(r"$I_2/I_3$", fontsize=11)
-        ax.set_title(condition, fontsize=11, fontweight="bold", pad=10)
+        ax.set_xlabel(r"$I_1/I_3$", fontsize=13)
+        ax.tick_params(labelsize=11)
+        ax.set_ylabel(r"$I_2/I_3$", fontsize=13)
+        ax.set_title(display_condition(condition), fontsize=12, fontweight="bold", pad=10)
         # ax.grid(True, color="lightgray", lw=0.5, zorder=0)
 
         _overlay_references(ax, ref_ratios, is_legend=(col_idx == 0))
 
     if last_hb is not None:
-        cbar = fig.colorbar(last_hb, ax=axes, pad=0.02, shrink=0.8, extend="max")
+        cbar = fig.colorbar(last_hb, ax=axes, pad=0.02, shrink=1.0, aspect=25, extend="max")
+        cbar.ax.tick_params(labelsize=11)
         cbar.set_label(r"$\sigma(\Delta F) / k_BT$ across replicates", fontsize=12)
 
     fig.suptitle(f"Free Energy Uncertainty (Replicate Std Dev) — {metric_name}",
@@ -2354,7 +2367,11 @@ def main():
                         help="Bins with fewer frames are greyed in the condition-vs-reference plot")
     parser.add_argument("--metrics", nargs="+", default="val_mse_min",
                         help="Optional list of metric subdirectories to process (e.g. 'bv_bh_max'). If omitted, all detected are processed.")
+    parser.add_argument("--plots", choices=["all", "free_energy"], default="all",
+                        help="'free_energy': only the four shape-space free-energy plots per metric "
+                             "(skips MDAnalysis feature/Rg computation and all other plots)")
     args = parser.parse_args()
+    fe_only = args.plots == "free_energy"
     global TRIS_CONTACTS_NPZ
     TRIS_CONTACTS_NPZ = Path(args.tris_contacts_npz).resolve() if args.tris_contacts_npz else None
 
@@ -2474,16 +2491,20 @@ def main():
     else:
         print("No cluster labels provided. Assuming trajectory frames correspond to clusters directly.")
 
-    print("Computing N-C distances (this may take a minute)...")
-    nc_dist = compute_nc_distances(top_pdb, traj_xtc, resid_to_idx)
+    if fe_only:
+        print("--plots free_energy: skipping N-C distance / termini contact / Rg trajectory analysis")
+        nc_dist = termini_contacts = nhead_rg = nac_rg = ctail_rg = None
+    else:
+        print("Computing N-C distances (this may take a minute)...")
+        nc_dist = compute_nc_distances(top_pdb, traj_xtc, resid_to_idx)
 
-    print("Computing Termini contacts...")
-    termini_contacts = compute_termini_contacts(top_pdb, traj_xtc, T1_RANGE, T2_RANGE)
+        print("Computing Termini contacts...")
+        termini_contacts = compute_termini_contacts(top_pdb, traj_xtc, T1_RANGE, T2_RANGE)
 
-    print("Computing RadGyr features...")
-    nhead_rg = compute_radgyr(top_pdb, traj_xtc, NHEAD_RG_RANGE)
-    nac_rg = compute_radgyr(top_pdb, traj_xtc, NAC_RG_RANGE)
-    ctail_rg = compute_radgyr(top_pdb, traj_xtc, CTAIL_RG_RANGE)
+        print("Computing RadGyr features...")
+        nhead_rg = compute_radgyr(top_pdb, traj_xtc, NHEAD_RG_RANGE)
+        nac_rg = compute_radgyr(top_pdb, traj_xtc, NAC_RG_RANGE)
+        ctail_rg = compute_radgyr(top_pdb, traj_xtc, CTAIL_RG_RANGE)
 
     # Load optional shape / meta-cluster data from inertia_moments_clustering.py outputs
     shape_axes: np.ndarray | None = None
@@ -2519,7 +2540,9 @@ def main():
         else:
             print(f"WARNING: --candidate-cluster-root not found at {candidate_cluster_root}, skipping candidate ranking")
 
-    if args.ctail_threshold is None:
+    if fe_only:
+        pass
+    elif args.ctail_threshold is None:
         args.ctail_threshold = np.median(ctail_rg_for_bar)
         print(f"Set ctail_threshold to data midpoint (median): {args.ctail_threshold:.1f} Å")
     else:
@@ -2554,8 +2577,30 @@ def main():
     print(f"Found {len(metric_dirs)} metric directory(-ies): {[d.name for d in metric_dirs]}")
     print("-" * 60)
 
+    def _free_energy_plots(metric_dir):
+        plot_free_energy_landscape_per_metric(
+            metric_dir, shape_axes, cluster_labels, n_per_cluster, cfg, output_dir,
+            ref_ratios=ref_ratios, weight_aggregation=args.weight_aggregation,
+        )
+        plot_free_energy_difference_per_metric(
+            metric_dir, shape_axes, cluster_labels, n_per_cluster, cfg, output_dir,
+            ref_ratios=ref_ratios, weight_aggregation=args.weight_aggregation, vmax=args.df_vmax,
+        )
+        plot_free_energy_difference_vs_reference_per_metric(
+            metric_dir, shape_axes, cluster_labels, n_per_cluster, cfg, output_dir,
+            reference=args.ddf_reference, vmax=args.ddf_vmax, min_frames=args.ddf_min_frames,
+            ref_ratios=ref_ratios, weight_aggregation=args.weight_aggregation,
+        )
+        plot_free_energy_uncertainty_per_metric(
+            metric_dir, shape_axes, cfg, output_dir, ref_ratios=ref_ratios, vmax=args.df_unc_vmax,
+        )
+
     for metric_dir in metric_dirs:
         print(f"\nProcessing {metric_dir.name}...")
+        if fe_only:
+            if shape_axes is not None:
+                _free_energy_plots(metric_dir)
+            continue
         plot_feature_distributions_per_metric(
             metric_dir,
             nc_dist,
