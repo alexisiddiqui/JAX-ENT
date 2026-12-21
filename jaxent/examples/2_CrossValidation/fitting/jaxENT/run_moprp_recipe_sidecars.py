@@ -966,7 +966,7 @@ def pooled_prior(out, name="cal-pool-offset"):
     ppath = out/"bv_priors.json"
     priors_file = json.loads(ppath.read_text())
     exclude = POOL_PRIORS[name]
-    if name in priors_file["priors"]:
+    if priors_file["priors"].get(name):   # prepare leaves an empty {} placeholder for every CAL_SOURCES prior
         raise SystemExit(f"{name} already in {ppath}; delete it explicitly to recompute")
     pfact = dict(np.loadtxt(DATA/"median.pfact"))
     times = np.asarray(configured_model().params.timepoints, float).reshape(-1)
@@ -1020,9 +1020,9 @@ def his_prior(out, name="cal-poolhis-offset"):
     ppath = out/"bv_priors.json"
     priors_file = json.loads(ppath.read_text())
     base = HIS_PRIORS[name]
-    if name in priors_file["priors"]:
+    if priors_file["priors"].get(name):   # prepare leaves an empty {} placeholder for every CAL_SOURCES prior
         raise SystemExit(f"{name} already in {ppath}; delete it explicitly to recompute")
-    if base not in priors_file["priors"]:
+    if not priors_file["priors"].get(base):
         raise SystemExit(f"{base} missing from {ppath}; run --phase pool-prior --prior {base} first")
     summ = json.loads(HIS_OFFSET_SUMMARY.read_text())
     if summ.get("region") != "expfact0":
