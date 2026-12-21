@@ -180,7 +180,7 @@ def main_offset(args):
         ax.plot(fres, p0_all + delta, "-", color="#1f77b4", label=f"uniform ensemble, delta = {delta:.2f}")
         ax.axhline(0, color="0.6", lw=0.6)
         ax.set_ylabel("ln PF")
-        ax.set_title(f"{cond}: median pred-target 20-80 {rec["median_pred_minus_target_20_80"]:+.2f}, rmse 20-80 "
+        ax.set_title(f"{cond}: median pred-target 20-80 {rec['median_pred_minus_target_20_80']:+.2f}, rmse 20-80 "
                      f"{rec['rmse_20_80']:.2f}, all {rec['rmse_all']:.2f}", fontsize=9)
         ax.legend(fontsize=7, loc="upper left")
     axes[-1].set_xlabel(f"residue (shaded = anchor {args.anchor})")

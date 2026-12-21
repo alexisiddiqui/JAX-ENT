@@ -109,7 +109,7 @@ def test_calculate_intrinsic_rates():
 
         print(
             f"{exp_idx:^10d} {calc_rate:^15.6f} {exp_rate:^15.6f} "
-            f"{abs_diff:^15.6f} {'\u2713' if matches_within_tol else '\u2717':^10} "
+            f"{abs_diff:^15.6f} {'✓' if matches_within_tol else '✗':^10} "
             f"{rel_diff:^15.2f}%"
         )
 
@@ -260,8 +260,8 @@ def test_calc_contacts_universe():
     print("\nDetailed Contacts Comparison:")
     print("-" * 120)
     print(
-        f"{'Residue ID':^10} {'Calc Heavy':^12} {'Ref Heavy':^12} {'Heavy \u0394':^12} {'Heavy %\u0394':^12} "
-        f"{'Calc O':^12} {'Ref O':^12} {'O \u0394':^12} {'O %\u0394':^12} {'Match?':^8}"
+        f"{'Residue ID':^10} {'Calc Heavy':^12} {'Ref Heavy':^12} {'Heavy Δ':^12} {'Heavy %Δ':^12} "
+        f"{'Calc O':^12} {'Ref O':^12} {'O Δ':^12} {'O %Δ':^12} {'Match?':^8}"
     )
     print("-" * 120)
 
@@ -314,7 +314,7 @@ def test_calc_contacts_universe():
             print(
                 f"{resid:^10d} {calc_heavy:^12.2f} {ref_heavy:^12.2f} {heavy_diff_str:^12} {heavy_pct_str:^12} "
                 f"{calc_oxygen:^12.2f} {ref_oxygen:^12.2f} {oxygen_diff_str:^12} {oxygen_pct_str:^12} "
-                f"{'\u2713' if matches_within_tol else '\u2717':^8}"
+                f"{'✓' if matches_within_tol else '✗':^8}"
             )
 
     # Print summary with direction analysis
