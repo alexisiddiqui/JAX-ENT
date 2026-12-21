@@ -21,11 +21,12 @@ import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt  # noqa: E402
 
-from compare_md_truncations_aSyn import CAMPAIGNS, FIT, HERE, LOSSES, RULES
+from compare_md_truncations_aSyn import (
+    CAMPAIGN_NOTE, CAMPAIGN_OUT, CAMPAIGN_SETS, FIT, HERE, RULES, TITLE_KEEP, selector_text)
 
 from jaxent.examples.common.plotting.composite import (  # noqa: E402
     COMPOSITE_RC, column_title, composite_grid, crop_panels, display_name, row_label, show_cbar, show_tile,
-    wrapped_suptitle)
+    wrap_title, wrapped_suptitle)
 
 FRAME_PX = (400, 380)   # every axes frame of the page is resampled to this size
 # centre of the shape triangle (I1/I3 = 0.5) as a fraction of the source axes width (xlim -0.08 .. 1.12)
@@ -36,6 +37,9 @@ COLS = (("Tris-MD", "uncertainty", r"$\mathbf{A}$  Tris-MD: $\sigma_{\mathrm{spl
         ("control-MD", "difference", r"$\mathbf{D}$  control-MD: $\Delta F_{\mathrm{sel}} - \Delta F_{\mathrm{prior}}$"))
 
 
+CAMPAIGNS, LOSSES = CAMPAIGN_SETS["scale"]   # set from --bv-approach in main
+
+
 def plot_dir(md, length, loss, subdir):
     pattern = next(p for m, L, p, _ in CAMPAIGNS if m == md and L == length)
     return FIT / pattern.format(loss=loss) / "_selection" / "_extracted" / subdir
@@ -44,8 +48,8 @@ def plot_dir(md, length, loss, subdir):
 def composite(rule, loss, out, subdir):
     lengths = sorted({L for _, L, _, _ in CAMPAIGNS})
     title = (f"{display_name('Tris_only')} buffer: Tris-MD vs control-MD by aggregate MD length (9 replicates); "
-             f"selector {rule}; fit loss {loss}")
-    import textwrap
+             f"{selector_text(rule, loss)}"
+             + next(CAMPAIGN_NOTE[k] for k, (c, _) in CAMPAIGN_SETS.items() if c is CAMPAIGNS))
     with plt.rc_context(COMPOSITE_RC):
         crops = {}
         for L in lengths:
@@ -55,7 +59,7 @@ def composite(rule, loss, out, subdir):
                                                  frame_px=FRAME_PX, tiles_wanted=1)
         geo = next(iter(crops.values()))[2]
         fig, grid = composite_grid(len(lengths), columns=["tile", "tile", "cbar", "tile", "tile", "cbar"],
-                                   tile_aspect=geo.aspect, title_lines=len(textwrap.wrap(title, 110)))
+                                   tile_aspect=geo.aspect, title_lines=len(wrap_title(title, 110, TITLE_KEEP)))
         for i, L in enumerate(lengths):
             row_label(grid.label_ax(i), f"{'full ' if L == max(lengths) else ''}{L:g} µs")
             for j, (md, kind, ctitle) in enumerate(COLS):
@@ -65,7 +69,7 @@ def composite(rule, loss, out, subdir):
                     column_title(ax, ctitle, x=geo.frame_x(TRIANGLE_X))
             for c, kind in ((2, "uncertainty"), (5, "difference")):
                 show_cbar(grid.ax(i, c), crops["Tris-MD", kind, L][1], geo)
-        wrapped_suptitle(fig, title)
+        wrapped_suptitle(fig, title, keep=TITLE_KEEP)
         path = out / f"fig6_truncations_{loss}_{rule}.png"
         fig.savefig(path, dpi=150, bbox_inches="tight")
     plt.close(fig)
@@ -74,9 +78,15 @@ def composite(rule, loss, out, subdir):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--out", type=Path, default=HERE / "_md_truncations_20261114" / "fig6_composites_styled")
+    ap.add_argument("--out", type=Path, default=None)
     ap.add_argument("--plots-subdir", default="plots_feature_distributions_styled")
+    ap.add_argument("--bv-approach", choices=sorted(CAMPAIGN_SETS), default="scale",
+                    help="scale: 2026-11-14 scaled-BV runs; offset: 2026-12-07 fixed ln PF offset runs (anchor 19-21 + 71-76); "
+                         "offset71: 2026-12-08 runs (anchor 71-76)")
     args = ap.parse_args()
+    global CAMPAIGNS, LOSSES
+    CAMPAIGNS, LOSSES = CAMPAIGN_SETS[args.bv_approach]
+    args.out = args.out or HERE / CAMPAIGN_OUT[args.bv_approach] / "fig6_composites_styled"
     args.out.mkdir(parents=True, exist_ok=True)
     for loss in LOSSES:
         for rule in RULES:

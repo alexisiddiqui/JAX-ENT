@@ -32,9 +32,57 @@ def _stable_uptake(exposure):
     return -jnp.expm1(-jnp.maximum(exposure, 0.0))
 
 
+def _validated_offset_groups(groups) -> np.ndarray:
+    groups = np.asarray(groups, dtype=float)
+    if groups.ndim != 2 or groups.shape[1] == 0:
+        raise ValueError("rate-offset groups must be a 2-D (n_residues, n_groups) array with n_groups >= 1")
+    if not np.all(np.isfinite(groups)):
+        raise ValueError("rate-offset groups must be finite")
+    return groups
+
+
+def _rate_offset_shift(groups, parameters, n_residues: int, dtype, owner: str):
+    """Per-residue ln k_int shift sum_g A[r, g] * log_k_offsets[g], or None when there are no offsets."""
+    offsets = getattr(parameters, "log_k_offsets", None)
+    n_offsets = 0 if offsets is None else int(np.shape(offsets)[0])
+    if groups is None:
+        if n_offsets:
+            raise ValueError(
+                f"parameters carry {n_offsets} log_k_offsets but no rate-offset groups are set "
+                f"({owner}.set_rate_offset_groups)"
+            )
+        return None
+    if n_offsets != groups.shape[1]:
+        raise ValueError(f"{groups.shape[1]} rate-offset groups but {n_offsets} log_k_offsets in the parameters")
+    if groups.shape[0] != n_residues:
+        raise ValueError(
+            f"rate-offset groups have {groups.shape[0]} rows but the features have {n_residues} residues"
+        )
+    return jnp.asarray(groups, dtype=dtype) @ jnp.asarray(offsets, dtype=dtype)
+
+
 # fix the typing to use jax arrays
 class BV_ForwardPass(ForwardPass[BV_input_features, BV_output_features, BV_Model_Parameters]):
+    """Residue ln PF = bc * N_heavy + bh * N_acceptor.
+
+    With BV_offset_Model_Parameters and rate-offset groups A (set_rate_offset_groups, as for
+    BV_uptake_ForwardPass) the ln-rate offsets act on ln PF with the opposite sign, ln PF[r] -> ln PF[r] -
+    sum_g A[r, g] * log_k_offsets[g], i.e. the same model as k_int[r] * exp(sum_g A[r, g] * log_k_offsets[g])
+    in the uptake path (k_obs = k_int / PF). A single column of ones with log_k_offsets = [-delta] is a
+    global ln PF offset +delta. No clamp is applied.
+    """
+
     frame_averaging_mode: FrameAveragingMode = "log_pf"
+
+    def __init__(self, rate_offset_groups=None) -> None:
+        self.rate_offset_groups: np.ndarray | None = None
+        if rate_offset_groups is not None:
+            self.set_rate_offset_groups(rate_offset_groups)
+
+    def set_rate_offset_groups(self, groups) -> None:
+        """Residue-by-group matrix A (n_residues, n_groups) for BV_offset_Model_Parameters.log_k_offsets:
+        ln PF[r] -> ln PF[r] - sum_g A[r, g] * log_k_offsets[g]. Rows follow the feature residue order."""
+        self.rate_offset_groups = _validated_offset_groups(groups)
 
     def __call__(
         self, input_features: BV_input_features, parameters: BV_Model_Parameters
@@ -50,6 +98,11 @@ class BV_ForwardPass(ForwardPass[BV_input_features, BV_output_features, BV_Model
 
         # Compute protection factors
         log_pf = (bc * heavy_contacts) + (bh * acceptor_contacts)
+        shift = _rate_offset_shift(
+            self.rate_offset_groups, parameters, heavy_contacts.shape[0], log_pf.dtype, "BV_ForwardPass"
+        )
+        if shift is not None:
+            log_pf = log_pf - (shift if log_pf.ndim == 1 else shift.reshape((-1,) + (1,) * (log_pf.ndim - 1)))
 
         # Convert back to list for output
         log_pf_list = log_pf
@@ -80,36 +133,15 @@ class BV_uptake_ForwardPass(
     def set_rate_offset_groups(self, groups) -> None:
         """Residue-by-group matrix A (n_residues, n_groups) for BV_offset_Model_Parameters.log_k_offsets:
         k_int[r] -> k_int[r] * exp(sum_g A[r, g] * log_k_offsets[g]). Rows follow the feature residue order."""
-        groups = np.asarray(groups, dtype=float)
-        if groups.ndim != 2 or groups.shape[1] == 0:
-            raise ValueError("rate-offset groups must be a 2-D (n_residues, n_groups) array with n_groups >= 1")
-        if not np.all(np.isfinite(groups)):
-            raise ValueError("rate-offset groups must be finite")
-        self.rate_offset_groups = groups
+        self.rate_offset_groups = _validated_offset_groups(groups)
 
     def _k_ints(self, input_features: BV_input_features, parameters) -> Array:
         """k_int with the parameters' group ln-rate offsets applied (unchanged without offsets)."""
         k_ints = jnp.asarray(input_features.k_ints)
-        offsets = getattr(parameters, "log_k_offsets", None)
-        n_offsets = 0 if offsets is None else int(np.shape(offsets)[0])
-        if self.rate_offset_groups is None:
-            if n_offsets:
-                raise ValueError(
-                    f"parameters carry {n_offsets} log_k_offsets but no rate-offset groups are set "
-                    "(BV_uptake_ForwardPass.set_rate_offset_groups)"
-                )
-            return k_ints
-        groups = self.rate_offset_groups
-        if n_offsets != groups.shape[1]:
-            raise ValueError(
-                f"{groups.shape[1]} rate-offset groups but {n_offsets} log_k_offsets in the parameters"
-            )
-        if groups.shape[0] != k_ints.shape[0]:
-            raise ValueError(
-                f"rate-offset groups have {groups.shape[0]} rows but the features have {k_ints.shape[0]} residues"
-            )
-        shift = jnp.asarray(groups, dtype=k_ints.dtype) @ jnp.asarray(offsets, dtype=k_ints.dtype)
-        return k_ints * jnp.exp(shift)
+        shift = _rate_offset_shift(
+            self.rate_offset_groups, parameters, k_ints.shape[0], k_ints.dtype, "BV_uptake_ForwardPass"
+        )
+        return k_ints if shift is None else k_ints * jnp.exp(shift)
 
     def set_frame_groups(self, assignments) -> None:
         assignments = np.asarray(assignments)

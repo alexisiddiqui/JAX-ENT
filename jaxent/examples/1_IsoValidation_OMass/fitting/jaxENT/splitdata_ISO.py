@@ -50,6 +50,11 @@ def main() -> None:
     parser.add_argument("--n-clusters", type=int, default=None,
                         help="sequence clusters for sequence_cluster(_stratified) (default: run_data_splits' 25)")
     parser.add_argument("--plot", action="store_true", help="save a split visualisation per split")
+    parser.add_argument("--strata", choices=["alternating", "pairs"], default="alternating",
+                        help="sequence_cluster_stratified strata (run_data_splits; default alternating)")
+    parser.add_argument("--overlap-groups", action="store_true",
+                        help="sequence_cluster_stratified only: assign whole overlap-connected peptide groups "
+                             "(split.overlap_groups) with peptide_disjoint=True, so train and val share no residue")
     args = parser.parse_args()
     if args.num_splits < 1:
         parser.error("--num-splits must be >= 1")
@@ -125,6 +130,14 @@ def main() -> None:
     # Run multiple data splits for each split type
     split_types = [item.strip() for item in args.split_types.split(",") if item.strip()]
     remove_overlap = True  # Or configure as needed
+    split_kwargs = {}
+    if args.overlap_groups:
+        if split_types != ["sequence_cluster_stratified"]:
+            parser.error("--overlap-groups needs --split-types sequence_cluster_stratified")
+        from jaxent.src.data.splitting.split import overlap_groups
+        # peptide_disjoint returns the group assignment as is; it is not combinable with remove_overlap
+        remove_overlap = False
+        split_kwargs = dict(groups=overlap_groups(HDX_data), peptide_disjoint=True)
 
     # Define the path to the closed state topology and a representative trajectory
     # These paths are relative to the 'splitdata_ISO.py' script
@@ -161,6 +174,8 @@ def main() -> None:
             remove_overlap=remove_overlap,
             universe=universe,  # Pass universe to run_data_splits
             plot=args.plot,
+            strata=args.strata,
+            **split_kwargs,
             **({} if args.n_clusters is None else {"n_clusters": args.n_clusters}),
         )
 

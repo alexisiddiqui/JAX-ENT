@@ -12,7 +12,7 @@ cropped at their detected axes frames; colour bars cropped from the same PNGs, f
      compare_md_truncations_aSyn.collect (reproduces its coarse_states_per_split.csv for Tris-MD), and the run's picks.csv.
 --ensemble shaw (2026-12-02): the same page for the Shaw-MD fit (_resPF_seqclu3_shaw_<loss>_2000_20261114).
 
-  python jaxent/examples/4_aSyn/analysis/composite_tris_md_standard_aSyn.py --ensemble tris|shaw --out <dir> [--plots-subdir plots_feature_distributions_styled]
+  python jaxent/examples/4_aSyn/analysis/composite_tris_md_standard_aSyn.py --ensemble tris|shaw|{tris,control,shaw}-offset|{tris,control,shaw}-offset71 --out <dir> [--plots-subdir plots_feature_distributions_styled]
 """
 from __future__ import annotations
 
@@ -26,18 +26,45 @@ import matplotlib.pyplot as plt  # noqa: E402
 import numpy as np  # noqa: E402
 import pandas as pd  # noqa: E402
 
-from compare_md_truncations_aSyn import CONDITIONS, DATA, FIT, LOSSES, RULES, SPLIT, STATES  # noqa: E402
+from compare_md_truncations_aSyn import (  # noqa: E402
+    CONDITIONS, DATA, FIT, LOSSES, RULES, SPLIT, STATE_COLOURS, STATES, TITLE_KEEP, selector_text)
 from jaxent.examples.common.plotting.composite import (  # noqa: E402
     COMPOSITE_RC, align_to_frame, column_title, composite_grid, crop_panels, display_name, row_label, show_cbar, show_tile,
-    wrapped_suptitle)
+    wrap_title, wrapped_suptitle)
 
 # ensemble: (run-dir pattern, coarse-label dir, output stem, title)
 ENSEMBLES = {
     "tris": ("_resPF_seqclu3_{loss}_2000_20261113", "_cluster_inertia", "tris_md_standard",
              "Tris-MD (1.08 µs, 9 replicates)"),
     "shaw": ("_resPF_seqclu3_shaw_{loss}_2000_20261114", "_cluster_inertia_shaw", "shaw_md_standard",
-             "Shaw-MD (a99SB-disp + C36m + C22*, 8993 frames)"),
+             "Shaw-MD (a99SB-disp + C36m + C22*, 3 × 30 µs)"),
+    # fixed ln PF offset runs (2026-12-07): BV (0.35, 2.0) + delta, matched median on residues 19-21 + 71-76, SigmaMSE
+    "tris-offset": ("_resPF_offset_seqclu3_tris1.0us_{loss}_2000_20261207", "_cluster_inertia",
+                    "tris_md_offset_standard", "Tris-MD (1.08 µs, 9 replicates)"),
+    "control-offset": ("_resPF_offset_seqclu3_control1.0us_{loss}_2000_20261207", "_cluster_inertia_control",
+                       "control_md_offset_standard", "control-MD (1.08 µs, 9 replicates)"),
+    "shaw-offset": ("_resPF_offset_seqclu3_shaw_{loss}_2000_20261207", "_cluster_inertia_shaw",
+                    "shaw_md_offset_standard", "Shaw-MD (a99SB-disp + C36m + C22*, 3 × 30 µs)"),
+    # the same, offset matched on residues 71-76 only (2026-12-08)
+    "tris-offset71": ("_resPF_offset71_seqclu3_tris1.0us_{loss}_2000_20261208", "_cluster_inertia",
+                      "tris_md_offset71_standard", "Tris-MD (1.08 µs, 9 replicates)"),
+    "control-offset71": ("_resPF_offset71_seqclu3_control1.0us_{loss}_2000_20261208", "_cluster_inertia_control",
+                         "control_md_offset71_standard", "control-MD (1.08 µs, 9 replicates)"),
+    "shaw-offset71": ("_resPF_offset71_seqclu3_shaw_{loss}_2000_20261208", "_cluster_inertia_shaw",
+                      "shaw_md_offset71_standard", "Shaw-MD (a99SB-disp + C36m + C22*, 3 × 30 µs)"),
 }
+
+
+def bv_text(ens):
+    if ens.endswith("-offset71"):
+        return "fixed ln PF offset (matched median, res 71–76)"
+    return ("fixed ln PF offset (matched median, res 19–21 + 71–76)" if ens.endswith("-offset")
+            else "scaled BV (res 20–80)")
+
+
+def losses_for(run_pattern):
+    """Fit losses with a selection for this run pattern (offset runs: SigmaMSE only)."""
+    return [loss for loss in LOSSES if (FIT/run_pattern.format(loss=loss)/"_selection"/"_extracted").exists()]
 ROWS = (("landscape", r"$\mathbf{A}$  $\Delta F_{\mathrm{sel}}$"),
         ("difference", r"$\mathbf{B}$  $\Delta F_{\mathrm{sel}} - \Delta F_{\mathrm{prior}}$"),
         ("uncertainty", r"$\mathbf{C}$  $\sigma_{\mathrm{splits}}(\Delta F_{\mathrm{sel}})$"),
@@ -47,7 +74,6 @@ ROWS = (("landscape", r"$\mathbf{A}$  $\Delta F_{\mathrm{sel}}$"),
 TRIANGLE_X = (0.5+0.08)/1.2
 POP_LABEL = r"$\mathbf{E}$  cluster populations"
 FRAME_PX = (400, 380)   # every axes frame of the page is resampled to this size
-STATE_COLOURS = {"Compact": "#1f77b4", "Rod": "#d62728", "Wavy": "#2ca02c"}
 
 
 def coarse_table(run_pattern, cdir):
@@ -56,7 +82,7 @@ def coarse_table(run_pattern, cdir):
     M = np.stack([labels == s for s in STATES]).astype(float)
     prior = M.mean(1)
     rows = []
-    for loss in LOSSES:
+    for loss in losses_for(run_pattern):
         ext = FIT/run_pattern.format(loss=loss)/"_selection"/"_extracted"
         for rule in RULES:
             for k in range(3):
@@ -111,10 +137,9 @@ def composite(ens, loss, rule, out, coarse, plots_subdir):
     nc = len(CONDITIONS)
     crops = [crop_panels(pdir/f"free_energy_{kind}_{rule}.png", frame_px=FRAME_PX) for kind, _ in ROWS]
     geo = crops[0][2]
-    title = (f"{ens_title} residue-PF reweighting by buffer — fit loss {loss}, selector {rule}; "
-             "seqclu3 splits, N-tip 2–9 masked, scaled BV (res 20–80), reverse KL, 2000 steps")
-    import textwrap
-    n_title = len(textwrap.wrap(title, 110))
+    title = (f"{ens_title} residue-PF reweighting by buffer — {selector_text(rule, loss)}; "
+             f"N-tip 2–9 masked, {bv_text(ens)}, reverse KL, 2000 steps")
+    n_title = len(wrap_title(title, 110, TITLE_KEEP))
     with plt.rc_context(COMPOSITE_RC):
         fig, grid = composite_grid(len(ROWS)+1, columns=["tile"]*nc+["cbar"], tile_aspect=geo.aspect,
                                    height_ratios=[1]*len(ROWS)+[1.0], title_lines=n_title)
@@ -144,7 +169,7 @@ def composite(ens, loss, rule, out, coarse, plots_subdir):
             coarse_panel(ax, coarse, picks, cond, loss, rule, ci == 0)
             if ci > 0:
                 ax.tick_params(labelleft=False)
-        wrapped_suptitle(fig, title)
+        wrapped_suptitle(fig, title, keep=TITLE_KEEP)
         path = out/f"{stem}_{loss}_{rule}.png"
         fig.savefig(path, dpi=150, bbox_inches="tight")
     plt.close(fig)
@@ -152,16 +177,20 @@ def composite(ens, loss, rule, out, coarse, plots_subdir):
 
 
 def main():
+    global FIT
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--out", type=Path, required=True)
     ap.add_argument("--plots-subdir", default="plots_feature_distributions_styled")
     ap.add_argument("--ensemble", choices=sorted(ENSEMBLES), default="tris")
+    ap.add_argument("--fit-root", type=Path, default=FIT,
+                    help="fitting dir that holds the runs (default: this checkout's fitting/)")
     args = ap.parse_args()
+    FIT = args.fit_root
     args.out.mkdir(parents=True, exist_ok=True)
     run_pattern, cdir, stem, _ = ENSEMBLES[args.ensemble]
     coarse = coarse_table(run_pattern, cdir)
     coarse.to_csv(args.out/f"{stem}_coarse_states_per_split.csv", index=False)
-    for loss in LOSSES:
+    for loss in losses_for(run_pattern):
         for rule in RULES:
             composite(args.ensemble, loss, rule, args.out, coarse, args.plots_subdir)
 

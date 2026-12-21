@@ -20,6 +20,25 @@ diag(1/sigma^2) (trace-normalised by the loader); frame_regularizer maxent_rever
 start uniform; Adam, learning_rate 1.0 (gradient pre-scale), inner_step_size 0.1, 2000 steps, forward_model_scaling
 1000, EMA 0.5 (the aSyn residue-PF campaign settings).
 
+Splits and S grid are fixed at --phase prepare (--splits-dir, --s-grid-n; stored in manifest.json settings and read
+back by every later phase and by the selection script). Defaults reproduce recipe_seqclu3_20261114.
+2026-12-02: recipe_seqclu3_pairs_20261202 = --splits-dir datasplits_seqclu3_pairs/sequence_cluster_stratified
+(splitdata_ISO.py --strata pairs) --s-grid-n 41.
+2026-12-03: --layout (prepare; stored in settings, default residue) picks the target layout, e.g. pepsin = the 106
+overlapping pepsin peptides (target_frame_uptake/pepsin_noise<sigma>_seed<k>/, same sigma per cell and seeds).
+recipe_seqclu3_pairs_pepsin_20261203 = --layout pepsin --splits-dir
+datasplits_seqclu3_pairs_pepsin_groups/sequence_cluster_stratified (splitdata_ISO.py --strata pairs --overlap-groups:
+whole overlap-connected peptide groups, train and val share no residue) --s-grid-n 41 --normalize-sparse-map-rows.
+--normalize-sparse-map-rows (prepare; stored in settings, default off): the peptide map is the mean over the peptide's
+trimmed residues present in the features, as the targets are built (generate_iso_targets.aggregate_segment_map); the
+legacy map divides by every trimmed residue, so the 30/106 pepsin peptides with a proline would be under-predicted.
+No effect on the residue layout (every row is one represented residue).
+2026-12-05: --prior-from <campaign> [--prior-rule ruleD_gci] (prepare): a second reweighting round. p0 per
+(ensemble, sigma) = the arithmetic mean of that campaign's picked final-state weights over its 9 replicates
+(3 noise seeds x 3 splits; written to <out>/priors/, settings.prior); every fit starts at p0 and is regularised by
+KL(w || p0) / S. The pooled picks were fitted on every split's training residues, so round-2 held-out scores are not
+independent of the data (accepted and labelled, user decision 2026-12-05).
+
 Strength: runs are indexed by the study scale S of  chi2/cell + KL / S.  The pipeline minimises
 1000/(1 + S_p) [S_p L + KL] with L = 1/2 H chi2/cell, H = n / sum 1/sigma^2 (the trace normalisation), so
 S_p = 2 S / H (run_moprp_recipe_sidecars.py derivation); with one sigma, H = sigma^2.
@@ -59,7 +78,15 @@ ENSEMBLES = ("iso_bi", "iso_tri")
 SIGMAS = (0.01, 0.02)
 SEEDS = (0, 1, 2)
 N_SPLITS = 3
-S_GRID = tuple(float(x) for x in np.logspace(-2.5, 2.5, 21))
+S_RANGE = (-2.5, 2.5)   # log10 S
+LAYOUTS = ("residue", "pepsin")
+
+
+def make_s_grid(n):
+    return tuple(float(x) for x in np.logspace(*S_RANGE, n))
+
+
+S_GRID = make_s_grid(21)
 TIMEPOINTS = (0.167, 1.0, 10.0, 60.0, 120.0)
 BC, BH = 0.35, 2.0
 N_STEPS = 2000
@@ -68,8 +95,8 @@ OPT = dict(learning_rate=1.0, optimizer="adam", ema_alpha=0.5, forward_model_sca
            lr_adjustment=True, convergence_rates=[1e-1, 1e-2, 1e-3, 1e-4, 1e-5, 1e-6, 1e-7, 1e-8], tolerance=1e-10)
 
 
-def noise_tag(sigma, seed):
-    return f"residue_noise{sigma:g}_seed{seed}"
+def noise_tag(sigma, seed, layout="residue"):
+    return f"{layout}_noise{sigma:g}_seed{seed}"
 
 
 def digest(path):
@@ -120,6 +147,9 @@ class RunSpec:
     output_dir: str
     inner_step_size: float = INNER_STEP
     frame_averaging_mode: str = "frame_uptake"
+    layout: str = "residue"   # target layout (2026-12-03); specs stored before then are residue
+    normalize_sparse_map_rows: bool = False   # peptide map = mean over represented residues (2026-12-03)
+    prior_path: str = ""      # frame prior p0 (.npy, start + KL reference); "" = uniform (2026-12-05)
 
     @property
     def run_id(self):
@@ -128,7 +158,7 @@ class RunSpec:
 
     @property
     def run_dir(self):
-        return (Path(self.output_dir) / "runs" / self.ensemble / noise_tag(self.sigma, self.seed)
+        return (Path(self.output_dir) / "runs" / self.ensemble / noise_tag(self.sigma, self.seed, self.layout)
                 / f"split{self.split_idx:03d}" / self.run_id)
 
     @property
@@ -141,42 +171,132 @@ class RunSpec:
 
     @property
     def datasplit_dir(self):
-        return Path(self.output_dir) / "datasplits" / noise_tag(self.sigma, self.seed)
+        return Path(self.output_dir) / "datasplits" / noise_tag(self.sigma, self.seed, self.layout)
 
     @property
     def precision_path(self):
         return self.datasplit_dir / "precision.npz"
 
 
+def campaign_s_grid(output_dir):
+    """The S grid fixed at --phase prepare (manifest settings); S_GRID for campaigns without a manifest."""
+    mpath = Path(output_dir) / "manifest.json"
+    if mpath.exists():
+        grid = json.loads(mpath.read_text()).get("settings", {}).get("S_grid")
+        if grid:
+            return tuple(float(x) for x in grid)
+    return S_GRID
+
+
+def campaign_setting(output_dir, name, default):
+    """A setting fixed at --phase prepare (manifest settings); default for campaigns made before it existed."""
+    mpath = Path(output_dir) / "manifest.json"
+    if mpath.exists():
+        return json.loads(mpath.read_text()).get("settings", {}).get(name, default)
+    return default
+
+
+def campaign_layout(output_dir):
+    """The target layout fixed at --phase prepare; residue for campaigns before 2026-12-03."""
+    return campaign_setting(output_dir, "layout", "residue")
+
+
+def prior_file(output_dir, ensemble, sigma):
+    return Path(output_dir) / "priors" / f"p0_{ensemble}_sigma{sigma:g}.npy"
+
+
+def load_prior(spec_or_path, n_frames):
+    """p0 of a spec (or a .npy path; "" = uniform), validated as a strictly positive simplex of n_frames."""
+    path = getattr(spec_or_path, "prior_path", spec_or_path)
+    if not path:
+        return np.full(n_frames, 1.0 / n_frames)
+    p0 = np.load(path).astype(float)
+    if p0.shape != (n_frames,) or np.any(p0 <= 0) or not np.isclose(p0.sum(), 1.0):
+        raise ValueError(f"{path}: not a strictly positive simplex of {n_frames} frames")
+    return p0 / p0.sum()
+
+
+def build_pooled_priors(source_dir, rule, out):
+    """p0 per (ensemble, sigma) = mean over replicates of the picked weights of `rule` in source_dir/_selection."""
+    import pandas as pd
+    from jaxent.src.analysis.frame_weights import validated_frame_weight_simplex
+    from jaxent.src.utils.hdf import load_optimization_history_from_file
+    source_dir = Path(source_dir).resolve()
+    picks = pd.read_csv(source_dir / "_selection" / "picks.csv")
+    picks = picks[picks.rule == rule]
+    if picks.empty:
+        raise ValueError(f"{source_dir}: no {rule} picks")
+    specs = [s for s in build_specs(source_dir) if completed(s)]
+    info = {}
+    for (ens, sigma), g in picks.groupby(["ensemble", "sigma"]):
+        ws, members = [], []
+        for r in g.itertuples():
+            if r.kind == "prior":   # the uniform prior was picked (S = 0): filled in below
+                hit, w = None, None
+            else:
+                hit = [s for s in specs if (s.ensemble, s.seed, s.split_idx) == (ens, int(r.seed), int(r.split))
+                       and np.isclose(s.sigma, sigma) and np.isclose(s.S, r.S, rtol=1e-6)]
+                if len(hit) != 1:
+                    raise ValueError(f"{ens} sigma {sigma} seed {r.seed} split {r.split} S {r.S}: {len(hit)} runs")
+                st = load_optimization_history_from_file(str(hit[0].history_path)).states[-1]
+                w = np.asarray(validated_frame_weight_simplex(st.params.frame_weight_simplex), float)
+                w = w / w.sum()
+            ws.append(w)
+            members.append(dict(seed=int(r.seed), split=int(r.split), S=float(r.S), kind=r.kind,
+                                run=hit[0].run_id if hit else None))
+        n_frames = {len(w) for w in ws if w is not None}
+        if len(n_frames) != 1:
+            raise ValueError(f"{ens} sigma {sigma}: weight vectors of different lengths")
+        n_frames = n_frames.pop()
+        ws = [np.full(n_frames, 1.0 / n_frames) if w is None else w for w in ws]   # prior picks: uniform
+        if any(m["kind"] == "prior" for m in members) and specs and specs[0].prior_path:
+            raise ValueError("prior picks of a campaign with a non-uniform prior are not supported")
+        p0 = np.mean(ws, axis=0)
+        p0 /= p0.sum()
+        path = prior_file(out, ens, sigma)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        np.save(path, p0)
+        info[f"{ens}_sigma{sigma:g}"] = dict(path=str(path), n_picks=len(ws), members=members,
+                                             ESS=float(1.0 / np.sum(p0 ** 2) / n_frames), sha256=digest(path))
+    return dict(source=str(source_dir), rule=rule, pooling="arithmetic mean of picked weights per (ensemble, sigma)",
+                picks_sha256=digest(source_dir / "_selection" / "picks.csv"), priors=info)
+
+
 def build_specs(output_dir, ensembles=ENSEMBLES, sigmas=SIGMAS, seeds=SEEDS, splits=range(N_SPLITS),
-                s_indices=None, n_steps=N_STEPS):
+                s_indices=None, n_steps=N_STEPS, s_grid=None):
     specs = []
+    s_grid = campaign_s_grid(output_dir) if s_grid is None else s_grid
+    layout = campaign_layout(output_dir)
+    normalize_rows = bool(campaign_setting(output_dir, "normalize_sparse_map_rows", False))
+    has_prior = campaign_setting(output_dir, "prior", None) is not None
     for ens in ensembles:
         for sigma in sigmas:
             for seed in seeds:
                 for k in splits:
-                    for i, S in enumerate(S_GRID):
+                    for i, S in enumerate(s_grid):
                         if s_indices is not None and i not in s_indices:
                             continue
                         specs.append(RunSpec(ensemble=ens, sigma=sigma, seed=seed, split_idx=k, s_index=i, S=S,
                                              maxent_scaling=float(strength_for(S, sigma)), n_steps=n_steps,
-                                             output_dir=str(output_dir)))
+                                             output_dir=str(output_dir), layout=layout,
+                                             normalize_sparse_map_rows=normalize_rows,
+                                             prior_path=str(prior_file(output_dir, ens, sigma)) if has_prior else ""))
     if len({s.run_id for s in specs}) != len(specs):
         raise ValueError("duplicate run ids")
     return specs
 
 
 # ============================================================================ prepare
-def prepare(out):
+def prepare(out, splits_src=SPLITS_SRC, layout="residue"):
     import jaxent.src.interfaces.topology as pt
     from jaxent.src.custom_types.datapoint import ExpD_Datapoint
     from jaxent.src.custom_types.HDX import HDX_peptide
 
-    segs = np.loadtxt(TARGET / "residue" / "target_segs.txt", dtype=int, ndmin=2)
-    clean = np.loadtxt(TARGET / "residue" / "target_dfrac.dat")
+    segs = np.loadtxt(TARGET / layout / "target_segs.txt", dtype=int, ndmin=2)
+    clean = np.loadtxt(TARGET / layout / "target_dfrac.dat")
     membership = {}
     for k in range(N_SPLITS):
-        sd = SPLITS_SRC / f"split_{k:03d}"
+        sd = splits_src / f"split_{k:03d}"
         membership[k] = {part: [t.fragment_index for t in pt.PTSerialiser.load_list_from_json(sd / f"{part}_topology.json")]
                          for part in ("train", "val")}
         if set(membership[k]["train"]) & set(membership[k]["val"]):
@@ -184,11 +304,11 @@ def prepare(out):
     info = {}
     for sigma in SIGMAS:
         for seed in SEEDS:
-            tag = noise_tag(sigma, seed)
+            tag = noise_tag(sigma, seed, layout)
             src = TARGET / tag
             y = np.loadtxt(src / "target_dfrac.dat")
             if not np.array_equal(np.loadtxt(src / "target_segs.txt", dtype=int, ndmin=2), segs):
-                raise ValueError(f"{tag}: segments differ from the noiseless residue layout")
+                raise ValueError(f"{tag}: segments differ from the noiseless {layout} layout")
             data = [HDX_peptide(dfrac=[float(v) for v in y[i]],
                                 top=pt.TopologyFactory.from_range(chain="A", start=int(s), end=int(e), fragment_index=i,
                                                                   peptide=True, peptide_trim=1, fragment_name="TeaISO"))
@@ -211,6 +331,15 @@ def prepare(out):
 
 
 # ============================================================================ fit
+def reference_residue_names():
+    """resid -> resname of the target's reference PDB (TARGET/manifest.json source), for the sparse-map proline check."""
+    import MDAnalysis as mda
+    pdbs = [p for p in json.loads((TARGET / "manifest.json").read_text())["source"]["input_hashes"] if p.endswith(".pdb")]
+    if len(pdbs) != 1:
+        raise ValueError(f"expected one reference PDB in the target manifest, got {pdbs}")
+    return {int(r.resid): str(r.resname) for r in mda.Universe(pdbs[0]).select_atoms("protein").residues}
+
+
 def configured_model():
     import jax.numpy as jnp
     from jaxent.examples.common.uptake_models import build_uptake_model
@@ -238,11 +367,17 @@ def run_fit(spec):
     loss = LossConfig(primary_loss="hdx_uptake_sigma_MSE_loss", maxent_scaling=spec.maxent_scaling,
                       optimize_bv_params=False)
     n_frames = features.features_shape[-1]
-    log_p0 = jnp.full((n_frames,), -np.log(n_frames), dtype=jnp.float32)
+    p0 = load_prior(spec, n_frames)
+    log_p0 = jnp.asarray(np.log(p0), dtype=jnp.float32)
+    init = None if not spec.prior_path else jnp.asarray(p0, dtype=jnp.float32)   # start at p0
     t0 = time.time()
     with contextlib.redirect_stdout(io.StringIO()):
-        loader = create_data_loaders(full, train, val, features, topology)
+        names = reference_residue_names() if spec.normalize_sparse_map_rows else None
+        loader = create_data_loaders(full, train, val, features, topology,
+                                     normalize_sparse_map_rows=spec.normalize_sparse_map_rows, residue_names=names)
         run_optimization(train_data=train, val_data=val, prior_data=loader, features=features, feature_top=topology,
+                         normalize_sparse_map_rows=spec.normalize_sparse_map_rows, residue_names=names,
+                         initial_frame_weights=init,
                          forward_model=model, model_parameters=model.params, convergence=options.convergence_rates,
                          loss_config=loss, opt_config=options, name=spec.run_id, output_dir=str(spec.run_dir),
                          execution_mode="compiled",
@@ -250,7 +385,9 @@ def run_fit(spec):
                                             1.0 / spec.maxent_scaling))
     config = json.loads(spec.config_path.read_text())
     config["iso_recipe"] = dict(spec=asdict(spec), training_loss="hdx_uptake_sigma_MSE_loss, precision diag(1/sigma^2)",
-                                regulariser="KL(w || uniform) maxent_reverse_KL_logp0_loss, start uniform",
+                                regulariser=("KL(w || uniform) maxent_reverse_KL_logp0_loss, start uniform"
+                                             if not spec.prior_path else
+                                             f"KL(w || p0) maxent_reverse_KL_logp0_loss, start p0 = {spec.prior_path}"),
                                 bv_fixed=[BC, BH], fit_seconds=time.time() - t0, code_sha256=digest(Path(__file__)))
     write_json(spec.config_path, config)
     print(f"Completed {spec.run_id} in {time.time() - t0:.0f}s", flush=True)
@@ -308,6 +445,17 @@ def main():
     ap.add_argument("--s-indices", help="comma-separated S grid indices (default: all)")
     ap.add_argument("--n-steps", type=int, default=N_STEPS)
     ap.add_argument("--worker-spec", type=Path)
+    ap.add_argument("--splits-dir", type=Path, default=SPLITS_SRC,
+                    help="prepare: dir with split_00k/{train,val}_topology.json (default: the seqclu3 alternating splits)")
+    ap.add_argument("--layout", choices=LAYOUTS, default="residue",
+                    help="prepare: target layout (target_frame_uptake/<layout>_noise<sigma>_seed<k>; default residue)")
+    ap.add_argument("--normalize-sparse-map-rows", action="store_true",
+                    help="prepare: peptide map = mean over represented residues (needed for peptide layouts)")
+    ap.add_argument("--prior-from", type=Path,
+                    help="prepare: campaign whose picks are pooled into p0 per (ensemble, sigma) (start + KL reference)")
+    ap.add_argument("--prior-rule", default="ruleD_gci", help="prepare: the selection rule pooled (default ruleD_gci)")
+    ap.add_argument("--s-grid-n", type=int, default=len(S_GRID),
+                    help=f"prepare: number of log-spaced S values over 10^{S_RANGE[0]}..10^{S_RANGE[1]} (default 21)")
     args = ap.parse_args()
     if args.worker_spec:
         spec = RunSpec(**json.loads(args.worker_spec.read_text()))
@@ -319,19 +467,37 @@ def main():
     mpath = args.output_dir / "manifest.json"
     manifest = json.loads(mpath.read_text()) if mpath.exists() else {}
     if args.phase == "prepare":
-        info, membership = prepare(args.output_dir)
-        inputs = [TARGET / "manifest.json", TARGET / "noise_manifest.json", TARGET / "residue" / "target_dfrac.dat",
-                  TARGET / "residue" / "target_segs.txt", TARGET / "target_frame_weights.npy",
+        splits_src = args.splits_dir.resolve()
+        s_grid = make_s_grid(args.s_grid_n)
+        if manifest.get("specs") and tuple(manifest["settings"]["S_grid"]) != s_grid:
+            ap.error("this campaign already has fits on a different S grid")
+        if manifest.get("specs") and manifest["settings"].get("layout", "residue") != args.layout:
+            ap.error("this campaign already has fits on a different layout")
+        if manifest.get("specs") and bool(manifest["settings"].get("normalize_sparse_map_rows", False)) != \
+                args.normalize_sparse_map_rows:
+            ap.error("this campaign already has fits with a different --normalize-sparse-map-rows")
+        if manifest.get("specs") and (manifest["settings"].get("prior") is None) != (args.prior_from is None):
+            ap.error("this campaign already has fits with a different prior")
+        if manifest.get("specs") and args.prior_from is not None:
+            ap.error("the priors of a campaign with fits are never rebuilt")
+        prior = None if args.prior_from is None else build_pooled_priors(args.prior_from, args.prior_rule,
+                                                                         args.output_dir)
+        info, membership = prepare(args.output_dir, splits_src, args.layout)
+        inputs = [TARGET / "manifest.json", TARGET / "noise_manifest.json", TARGET / args.layout / "target_dfrac.dat",
+                  TARGET / args.layout / "target_segs.txt", TARGET / "target_frame_weights.npy",
                   TARGET / "target_state_labels.npy"]
-        inputs += [SPLITS_SRC / f"split_{k:03d}" / f"{p}_topology.json" for k in range(N_SPLITS) for p in ("train", "val")]
+        inputs += [splits_src / f"split_{k:03d}" / f"{p}_topology.json" for k in range(N_SPLITS) for p in ("train", "val")]
         inputs += [FEATURES / f"{p}_{e}.{x}" for e in ENSEMBLES for p, x in (("features", "npz"), ("topology", "json"))]
         manifest.update(created_utc=datetime.now(timezone.utc).isoformat(), git=git_head(),
                         optimization_code_sha256=fitting_code_sha256(), input_sha256={str(p): digest(p) for p in inputs},
                         noise=info, split_sizes={k: {p: len(v) for p, v in m.items()} for k, m in membership.items()},
-                        settings=dict(S_grid=S_GRID, sigmas=SIGMAS, seeds=SEEDS, ensembles=ENSEMBLES,
+                        settings=dict(S_grid=s_grid, splits_dir=str(splits_src), layout=args.layout,
+                                      normalize_sparse_map_rows=args.normalize_sparse_map_rows, prior=prior, sigmas=SIGMAS, seeds=SEEDS, ensembles=ENSEMBLES,
                                       split_type=SPLIT_TYPE, n_clusters=3, bv_fixed=dict(bc=BC, bh=BH),
                                       frame_averaging_mode="frame_uptake", primary_loss="hdx_uptake_sigma_MSE_loss",
-                                      regulariser="maxent_reverse_KL_logp0_loss, uniform p0", opt=OPT,
+                                      regulariser=("maxent_reverse_KL_logp0_loss, uniform p0" if prior is None else
+                                                   "maxent_reverse_KL_logp0_loss, pooled p0 (settings.prior), start p0"),
+                                      opt=OPT,
                                       inner_step_size=INNER_STEP, n_steps=N_STEPS,
                                       strength_mapping="maxent_scaling S_p = 2 S / sigma^2"))
         write_json(mpath, manifest)

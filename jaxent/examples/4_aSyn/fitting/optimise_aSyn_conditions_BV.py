@@ -59,7 +59,9 @@ from jaxent.src.interfaces.simulation import Simulation_Parameters
 from jaxent.src.models.config import BV_model_Config
 from jaxent.src.models.core import Simulation
 from jaxent.src.models.HDX.BV.features import BV_input_features
+from jaxent.src.custom_types.key import m_key
 from jaxent.src.models.HDX.BV.forwardmodel import BV_model
+from jaxent.src.models.HDX.BV.parameters import BV_offset_Model_Parameters
 from jaxent.src.utils.jit_fn import jit_Guard
 
 from jaxent.examples.common.optimization import run_optimization
@@ -247,6 +249,13 @@ def run_conditions_sweep(
     prior_dataset = ExpD_Dataloader(data=prior_HDX)
     prior_dataset.create_datasets(features=features, feature_topology=feature_top)
 
+    # Fixed ln PF offset (stage-1 ``log_pf_offset`` = delta, calibrate_bv_scale_aSyn.py --approach offset):
+    # one global rate-offset group on the residue-PF forward pass, log_k_offsets = [-delta] (ln PF + delta).
+    use_offset = fixed_bv_params is not None and any(
+        "log_pf_offset" in fx for arm in fixed_bv_params[condition].values() for fx in arm.values())
+    if use_offset:
+        bv_model.forward[m_key("HDX_resPF")].set_rate_offset_groups(np.ones((len(feature_top), 1)))
+
     for split_type in split_types:
         print(f"\nProcessing split type: {split_type}")
 
@@ -286,7 +295,15 @@ def run_conditions_sweep(
                             bv_bc=jnp.asarray([float(fx["bv_bc"])]),
                             bv_bh=jnp.asarray([float(fx["bv_bh"])]),
                         )
-                        print(f"    fixed BV params: bc={fx['bv_bc']:.4f} bh={fx['bv_bh']:.4f}")
+                        if use_offset:
+                            run_model_parameters = BV_offset_Model_Parameters(
+                                bv_bc=run_model_parameters.bv_bc, bv_bh=run_model_parameters.bv_bh,
+                                log_k_offsets=jnp.asarray([-float(fx["log_pf_offset"])]),
+                                temperature=run_model_parameters.temperature,
+                                timepoints=run_model_parameters.timepoints,
+                            )
+                        print(f"    fixed BV params: bc={fx['bv_bc']:.4f} bh={fx['bv_bh']:.4f}"
+                              + (f" ln PF offset={fx['log_pf_offset']:.4f}" if use_offset else ""))
                     print(f"    Running maxent={maxent_value:.1f}, bv_reg={bv_reg_value:.1f}: {run_name}")
                     run_start_time = time.time()
 

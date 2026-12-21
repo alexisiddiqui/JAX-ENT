@@ -1,7 +1,8 @@
 """Selection for the aSyn residue-PF reweighting sweep (fixed, 20-80-calibrated BV): rule D / GCI vs val-MSE.
 
 Candidates per (condition, split): the FINAL state of every maxent (S) run + the uniform prior.
-Prediction: ln PF_w = jaxent BV_ForwardPass(bc, bh) on the weighted mean contacts (log_pf averaging, the path
+Prediction: ln PF_w = jaxent BV_ForwardPass(bc, bh) [+ stage-1 log_pf_offset delta, offset campaigns] on the weighted
+mean contacts (log_pf averaging, the path
 optimise_aSyn_conditions_BV.py trains on); replay-checked against the saved val loss of each final state.
 
 Held-out (val residues of the sequence_cluster split):
@@ -41,7 +42,7 @@ import pandas as pd
 import jaxent.src.interfaces.topology as pt
 from jaxent.src.analysis.frame_weights import validated_frame_weight_simplex
 from jaxent.src.models.HDX.BV.features import BV_input_features
-from jaxent.src.models.HDX.BV.parameters import BV_Model_Parameters
+from jaxent.src.models.HDX.BV.parameters import BV_Model_Parameters, BV_offset_Model_Parameters
 from jaxent.src.models.HDX.forward import BV_ForwardPass
 from jaxent.src.utils.hdf import load_optimization_history_from_file
 
@@ -60,10 +61,17 @@ RUN_RE = None  # set in main from --loss / --split-type
 CALIB = (20, 80)
 
 
-def jaxent_lnpf(H, A, w, bc, bh):
+def jaxent_lnpf(H, A, w, bc, bh, delta=0.0):
+    """jaxent residue ln PF on the w-weighted mean contacts; delta = stage-1 ln PF offset (log_pf_offset), applied
+    as BV_offset_Model_Parameters.log_k_offsets = [-delta] with one global rate-offset group (0 = no offset)."""
     feats = BV_input_features(heavy_contacts=jnp.asarray(H @ w), acceptor_contacts=jnp.asarray(A @ w), k_ints=None)
-    params = BV_Model_Parameters(bv_bc=jnp.asarray([bc]), bv_bh=jnp.asarray([bh]))
-    return np.asarray(BV_ForwardPass()(feats, params).log_Pf).reshape(-1)
+    if not delta:
+        params = BV_Model_Parameters(bv_bc=jnp.asarray([bc]), bv_bh=jnp.asarray([bh]))
+        return np.asarray(BV_ForwardPass()(feats, params).log_Pf).reshape(-1)
+    params = BV_offset_Model_Parameters(bv_bc=jnp.asarray([bc]), bv_bh=jnp.asarray([bh]),
+                                        log_k_offsets=jnp.asarray([-float(delta)]))
+    fp = BV_ForwardPass(rate_offset_groups=np.ones((H.shape[0], 1)))
+    return np.asarray(fp(feats, params).log_Pf).reshape(-1)
 
 
 def split_residues(cond, split, part):
@@ -156,11 +164,13 @@ def main():
             seg_va = np.array([seg[r] for r in r_va])
             fx = next(iter(fixed[cond].values()))[split]
             bc, bh = float(fx["bv_bc"]), float(fx["bv_bh"])
+            delta = float(fx.get("log_pf_offset", 0.0))
             var_frames = np.var(bc * H[i_va] + bh * A[i_va], axis=1, ddof=1)   # diag C_ens (scaled BV ln PF)
             sig_ens_va = np.sqrt(sig_va ** 2 + var_frames / n_eff)
-            pred0 = jaxent_lnpf(H, A, u, bc, bh)
+            pred0 = jaxent_lnpf(H, A, u, bc, bh, delta)
             preds[(cond, split, "prior")] = pred0
             rows.append(dict(condition=cond, split=split, S=0.0, kind="prior", run="uniform", bv_bc=bc, bv_bh=bh,
+                             log_pf_offset=delta,
                              replay_val_err=np.nan, **score(u, pred0, y_tr, i_tr, y_va, i_va, sig_va, seg_va, sig_ens_va)))
             for f in files:
                 m = RUN_RE.match(f.name)
@@ -173,13 +183,17 @@ def main():
                 bc_r, bh_r = float(np.ravel(mp.bv_bc)[0]), float(np.ravel(mp.bv_bh)[0])
                 if abs(bc_r - bc) > 1e-5 or abs(bh_r - bh) > 1e-5:
                     raise RuntimeError(f"{f.name}: BV params ({bc_r}, {bh_r}) differ from stage 1 ({bc}, {bh})")
-                pred = jaxent_lnpf(H, A, w, bc, bh)
+                offs = np.ravel(getattr(mp, "log_k_offsets", np.zeros(0)))
+                off_r = -float(offs[0]) if offs.size else 0.0
+                if abs(off_r - delta) > 1e-5:
+                    raise RuntimeError(f"{f.name}: ln PF offset {off_r} differs from stage 1 ({delta})")
+                pred = jaxent_lnpf(H, A, w, bc, bh, delta)
                 sc = score(w, pred, y_tr, i_tr, y_va, i_va, sig_va, seg_va, sig_ens_va)
                 saved_val = float(np.ravel(st.losses.val_losses)[0])
                 key = (cond, split, f"S{float(m.group('S')):g}")
                 preds[key] = pred
                 rows.append(dict(condition=cond, split=split, S=float(m.group("S")), kind="final", run=f.stem,
-                                 bv_bc=bc, bv_bh=bh, step=int(st.step),
+                                 bv_bc=bc, bv_bh=bh, log_pf_offset=delta, step=int(st.step),
                                  replay_val_err=replay_val(pred[i_va], y_va, sig_va, weighted) - saved_val,
                                  weights_file=str(f), **sc))
                 np.save(out / f"_w_{cond}_{split}_S{float(m.group('S')):g}.npy", w.astype(np.float32))
@@ -204,7 +218,8 @@ def main():
             d = out / "_extracted" / rule; d.mkdir(parents=True, exist_ok=True)
             w = np.load(out / f"_w_{cond}_{split}_S{r.S:g}.npy")
             np.savez(d / f"{cond}_{args.loss}_{SPLIT_TYPE}_split{split}_selected.npz", frame_weights=w[None, :], S=r.S,
-                     rule=rule, bv_bc=np.atleast_1d(r.bv_bc), bv_bh=np.atleast_1d(r.bv_bh))
+                     rule=rule, bv_bc=np.atleast_1d(r.bv_bc), bv_bh=np.atleast_1d(r.bv_bh),
+                     log_pf_offset=np.atleast_1d(r.log_pf_offset))
     pk = pd.DataFrame(picks)
     pk.to_csv(out / "picks.csv", index=False)
     pd.set_option("display.width", 250)

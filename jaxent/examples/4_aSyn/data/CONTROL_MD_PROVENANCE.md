@@ -155,3 +155,24 @@ Implication: the manuscript's aSyn fits targeted residue log-PFs ~10 ln units to
 L1-regularised bc/bh fits and ESS 0.01-0.1 % selections absorbed that. All aSyn results must be
 regenerated against the raw uptake curves (peptide-level, 8 timepoints, SDs), which the validated
 MoPrP pipeline handles directly.
+
+## Control-MD topology atom-order bug (found 2026-11-11)
+
+`control_MD/md.gro.pdb` (and `md_with_chain.pdb`, derived from it) listed every residue's atoms in
+PDB order (heavy atoms first, hydrogens last: N, CA, C, O, CB, ..., H, HA, ...), while all control
+trajectories (`md_mol_center.xtc` chunks, the combined and truncated xtcs) are in GROMACS order
+(N, H, CA, HA, CB, ...). Reading the xtc with those topologies misassigns every atom after the first in
+each residue: measured N-H 3.6 A, N-CA 1.03 A, CA-C 2.1 A versus 1.01 / 1.47 / 1.54 A in the files'
+own coordinates. With a topology written in GROMACS order (protein + NA from `md.gro`) every frame has
+correct geometry (N-H 1.010 +- 0.005 A across the 1.0 us ensemble, the truncations and the Pegasus chunk).
+Tris-MD (`md_mol_center_coil.pdb`) is consistent with its trajectories (N-H 1.01 A).
+
+Consequences: every Control-MD quantity computed from atom positions by name was wrong: BV heavy and
+acceptor contacts (acceptor contacts were ~0.01 per amide because the "H" positions were other atoms),
+CA-based inertia shape axes and clusters (`_cluster_inertia_control*`, CA positions were amide H),
+the control ensemble-size benchmark, the dF/ddF Tris-vs-Control landscapes and the control cells of the
+Nov 2026 pilots. Frame copying (combine/truncate) is unaffected.
+
+Fix applied 2026-11-11: `md.gro.pdb` and `md_with_chain.pdb` rewritten from `md.gro` in trajectory
+order (chain A), originals in `control_MD/_pre_toporder_fix/`; the three control feature sets moved to
+`_pre_toporder_fix/` and regenerated; control inertia clusters to be regenerated.

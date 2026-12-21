@@ -148,3 +148,42 @@ def test_trainable_mask_selects_offsets_only():
     m = mask.model_parameters[0]
     assert float(m.bv_bc[0]) == 0.0 and float(m.bv_bh[0]) == 0.0
     np.testing.assert_array_equal(np.asarray(m.log_k_offsets), [1.0, 1.0])
+
+
+# ---- residue ln PF path (BV_ForwardPass) ----
+
+def test_residue_pf_offsets_shift_log_pf(features):
+    from jaxent.src.models.HDX.forward import BV_ForwardPass
+
+    offs = jnp.array([-1.3, 0.4])
+    base = BV_ForwardPass()(features, _base()).log_Pf
+    shifted = BV_ForwardPass(rate_offset_groups=GROUPS)(features, _offset(offs)).log_Pf
+    expected = base - (GROUPS @ np.asarray(offs))[:, None]  # per-frame features (n_res, n_frames)
+    np.testing.assert_allclose(np.asarray(shifted), np.asarray(expected), rtol=1e-6)
+    mean_feats = BV_input_features(heavy_contacts=features.heavy_contacts.mean(1),
+                                   acceptor_contacts=features.acceptor_contacts.mean(1), k_ints=None)
+    one_d = BV_ForwardPass(rate_offset_groups=GROUPS)(mean_feats, _offset(offs)).log_Pf
+    np.testing.assert_allclose(np.asarray(one_d), np.asarray(expected).mean(1), rtol=1e-6)
+
+
+def test_residue_pf_offset_matches_uptake_k_int_model(features):
+    """ln PF - o on the PF path is the same model as k_int * exp(o) on the rate path (k_obs = k_int / PF)."""
+    from jaxent.src.models.HDX.forward import BV_ForwardPass
+
+    offs = jnp.array([0.7, -0.2])
+    lnpf = np.asarray(BV_ForwardPass(rate_offset_groups=GROUPS)(features, _offset(offs)).log_Pf)
+    k_eff = np.asarray(BV_uptake_ForwardPass(rate_offset_groups=GROUPS)._k_ints(features, _offset(offs)))
+    k0 = np.asarray(features.k_ints)
+    lnpf0 = np.asarray(BV_ForwardPass()(features, _base()).log_Pf)
+    np.testing.assert_allclose(np.log(k_eff[:, None]) - lnpf0, np.log(k0[:, None]) - lnpf, rtol=1e-5)
+
+
+def test_residue_pf_offset_mismatches_raise(features):
+    from jaxent.src.models.HDX.forward import BV_ForwardPass
+
+    with pytest.raises(ValueError, match="no rate-offset groups"):
+        BV_ForwardPass()(features, _offset(jnp.array([0.1, 0.2])))
+    with pytest.raises(ValueError, match="log_k_offsets"):
+        BV_ForwardPass(rate_offset_groups=GROUPS)(features, _offset(jnp.array([0.1])))
+    with pytest.raises(ValueError, match="rows"):
+        BV_ForwardPass(rate_offset_groups=GROUPS[:3])(features, _offset(jnp.array([0.1, 0.2])))

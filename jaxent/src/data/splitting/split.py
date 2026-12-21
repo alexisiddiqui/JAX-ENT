@@ -66,6 +66,43 @@ def filter_common_residues(
     return new_data
 
 
+def overlap_groups(
+    dataset: Sequence[ExpD_Datapoint], check_trim: bool = True
+) -> Callable[[ExpD_Datapoint], Hashable]:
+    """Group key for ``DataSplitter.sequence_cluster_stratified_split(groups=...)``: overlap-connected components.
+
+    Two datapoints are linked when their (active, if ``check_trim``) residues on the same chain intersect; a group is
+    a connected component of that graph.  Assigning whole groups (with ``peptide_disjoint=True``) gives train and val
+    sets that share no residue, at the cost of coarse groups when peptides overlap densely.
+
+    The returned callable maps a datapoint to its component label (the smallest dataset index in the component); it
+    identifies datapoints by chain and active residues, so copies of the same datapoint map to the same group.
+    Raises ``KeyError`` for a datapoint whose residues were not in ``dataset``.
+    """
+    def key(dp):
+        if dp.top is None:
+            raise ValueError("overlap_groups needs datapoints with a topology")
+        return dp.top.chain, tuple(sorted(dp.top._get_active_residues(check_trim)))
+
+    keys = [key(dp) for dp in dataset]
+    parent = list(range(len(keys)))
+
+    def find(i):
+        while parent[i] != i:
+            parent[i] = parent[parent[i]]
+            i = parent[i]
+        return i
+
+    residue_sets = [set(k[1]) for k in keys]
+    for i in range(len(keys)):
+        for j in range(i):
+            if keys[i][0] == keys[j][0] and residue_sets[i] & residue_sets[j]:
+                ri, rj = find(i), find(j)
+                parent[max(ri, rj)] = min(ri, rj)
+    label = {k: find(i) for i, k in enumerate(keys)}
+    return lambda dp: label[key(dp)]
+
+
 class DataSplitter:
     """
     This class handles data splitting for experimental datasets.

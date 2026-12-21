@@ -3,8 +3,9 @@
 Plain module (needs only numpy, matplotlib, PIL); deliberately not imported by ``common.plotting.__init__``.
 
 Encoded style defaults (``COMPOSITE_RC``, apply with ``matplotlib.rc_context``):
-  * column titles 16, page title 13 (wrapped at ~110 chars), normal weight, mathtext for symbols; column titles can be
-    centred on a feature of the cropped axes (``Geometry.frame_x``)
+  * column titles 16, page title 13 (wrapped at ~110 displayed chars by ``wrap_title``: mathtext-aware, fixed phrases
+    kept together), normal weight, mathtext for symbols; column titles can be centred on a feature of the cropped
+    axes (``Geometry.frame_x``)
   * row labels: their OWN narrow gridspec column on the left, rotated 90 deg, bold 14 (never drawn over a tile)
   * every tile is cropped with identical geometry relative to its detected axes frame and resampled so that every
     axes frame has the same pixel size, so axes in the composite are identical; the source panel's own title is
@@ -23,6 +24,7 @@ Typical use::
 """
 from __future__ import annotations
 
+import re
 import textwrap
 from dataclasses import dataclass
 
@@ -271,9 +273,28 @@ def column_title(ax, text, fontsize=None, x=0.5):
     ax.set_title(text, fontsize=fontsize or TITLE_FONTSIZE, fontweight="normal", pad=3, x=x, ha="center")
 
 
-def wrapped_suptitle(fig, text, width=110, fontsize=None):
-    """Wrap the page title at ``width`` chars (fig6 font: 12, normal). Returns the number of lines."""
-    wrapped = textwrap.fill(text, width=width)
+_NBSP = " "
+
+
+def wrap_title(text, width=110, keep=()):
+    """Wrap a page title on its displayed width; returns the lines.
+
+    Each ``$...$`` mathtext span counts as ~6 characters (its rendered width, not its source length) and is never
+    split; every phrase in ``keep`` (e.g. "mean ± SD over 3 splits") stays on one line."""
+    spans = re.findall(r"\$[^$]*\$", text)
+    for i, m in enumerate(spans):
+        text = text.replace(m, f"\x00{i}" + _NBSP*5, 1)
+    for phrase in keep:
+        text = text.replace(phrase, phrase.replace(" ", _NBSP))
+    lines = textwrap.wrap(text, width)
+    for i, m in enumerate(spans):
+        lines = [ln.replace(f"\x00{i}" + _NBSP*5, m) for ln in lines]
+    return lines
+
+
+def wrapped_suptitle(fig, text, width=110, fontsize=None, keep=()):
+    """Page title wrapped with ``wrap_title`` (fig6 font: 12, normal). Returns the number of lines."""
+    wrapped = "\n".join(wrap_title(text, width, keep))
     H = fig.get_figheight()
     fig.suptitle(wrapped, fontsize=fontsize or SUPTITLE_FONTSIZE, fontweight="normal", y=1-0.08/H, va="top")
     return wrapped.count("\n")+1
@@ -287,3 +308,37 @@ def align_to_frame(ax, geo, *, bottom=None, top=None):
     y0 = p.y0+(bottom if bottom is not None else 0)*p.height
     y1 = p.y0+(top if top is not None else 1)*p.height
     ax.set_position([p.x0+l*p.width, y0, (r-l)*p.width, y1-y0])
+
+
+# --------------------------------------------------------------------------------------------- native-axes pages
+def native_grid(nrows, ncols, *, panel_in=(4.0, 2.9), height_ratios=None, label_in=0.42, left_in=0.8, right_in=0.15,
+                wspace_in=0.25, hspace_in=0.55, top_in=1.0, bottom_in=0.6):
+    """Page of axes drawn directly (not cropped tiles) in the composite style: a row-label strip of width
+    ``label_in`` on the far left (for ``row_label``), then ``left_in`` for y tick labels / axis titles, then an
+    nrows x ncols block of panels ``panel_in`` = (width, height) inches (heights scaled by ``height_ratios``), with
+    fixed inch gaps. ``top_in`` is free space above the panels for the page title, a legend and column titles.
+    Returns (fig, axes[nrows][ncols] as an object array, label_axes[nrows])."""
+    pw, ph = panel_in
+    hr = list(height_ratios or [1]*nrows)
+    W = label_in+left_in+ncols*pw+(ncols-1)*wspace_in+right_in
+    H = top_in+sum(ph*h for h in hr)+(nrows-1)*hspace_in+bottom_in
+    fig = plt.figure(figsize=(W, H))
+    axes = np.empty((nrows, ncols), dtype=object)
+    labels = []
+    y = H-top_in
+    for r, h in enumerate(hr):
+        y -= ph*h
+        for c in range(ncols):
+            x = label_in+left_in+c*(pw+wspace_in)
+            axes[r, c] = fig.add_axes([x/W, y/H, pw/W, ph*h/H])
+        la = fig.add_axes([0, y/H, label_in/W, ph*h/H])
+        la.set_axis_off()
+        labels.append(la)
+        y -= hspace_in
+    return fig, axes, labels
+
+
+def panel_letter(ax, letter, fontsize=None):
+    """Bold panel letter at the top-left corner, outside the axes (for single-row pages without row labels)."""
+    ax.text(-0.02, 1.03, rf"$\mathbf{{{letter}}}$", transform=ax.transAxes, ha="right", va="bottom",
+            fontsize=fontsize or LABEL_FONTSIZE)

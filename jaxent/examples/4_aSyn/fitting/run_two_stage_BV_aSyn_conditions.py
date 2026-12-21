@@ -17,6 +17,10 @@ s * (0.35, 2.0)); stage 2 sweeps the S grid ``SCALE_MAXENT`` with ``--regularise
 --inner-step-size 0.1`` (KL(w||uniform), weight 1/S, Adam step 0.1), BV pinned, 3 sequence-cluster splits;
 then ``analysis/select_asyn_residue_pf.py`` (rule D / GCI vs val-MSE) instead of the comprehensive analysis.
 
+Offset mode (``--stage1 scale20-80 --bv-approach offset --anchor 19-21,71-76``, 2026-12-07): stage 1 sets one
+ln PF offset delta per condition by matched median on the anchor residues ((bc, bh) = (0.35, 2.0), no clamp);
+stage 2 and the selection apply it through BV_offset_Model_Parameters on BV_ForwardPass.
+
 Usage (repo root, .venv):  python jaxent/examples/4_aSyn/fitting/run_two_stage_BV_aSyn_conditions.py [--jobs 10]
                            [--smoke] [--out DIR] [--skip-analysis]
 """
@@ -110,6 +114,10 @@ def main():
     ap.add_argument("--split-type", default=SPLIT_TYPE, help="scale20-80 mode: split type directory")
     ap.add_argument("--loss", choices=("MSE", "SigmaMSE"), default="MSE", help="scale20-80 mode: residue-PF loss")
     ap.add_argument("--precision-name", default=None, help="scale20-80 mode: precision file (SigmaMSE)")
+    ap.add_argument("--bv-approach", choices=("scale", "offset"), default="scale",
+                    help="scale20-80 mode, stage 1: scale s on residues 20-80, or fixed ln PF offset delta by "
+                         "matched median on --anchor (bc, bh at the defaults, no clamp)")
+    ap.add_argument("--anchor", default="19-21,71-76", help="--bv-approach offset: anchor residues")
     ap.add_argument("--features-dir", type=Path, default=None,
                     help="scale20-80 mode: ensemble feature dir (features.npz + topology.json); default Tris-MD 1.0 us")
     a = ap.parse_args()
@@ -174,7 +182,7 @@ def run_scale_campaign(a):
     py = sys.executable
     env = {**os.environ, "PYTHONPATH": str(EX.parents[2])}
     if not a.skip_stage1:
-        subprocess.run([py, str(CALIBRATE), "--out", str(stage1),
+        subprocess.run([py, str(CALIBRATE), "--out", str(stage1), "--approach", a.bv_approach, "--anchor", a.anchor,
                         *(["--features-dir", str(a.features_dir.resolve())] if a.features_dir else [])],
                        check=True, env=env)
     pjson = stage1/"fixed_bv_params.json"
@@ -193,8 +201,12 @@ def run_scale_campaign(a):
     (out/"scale_campaign_manifest.json").write_text(json.dumps(dict(
         created=ts, n_steps=a.n_steps, maxent=list(maxent), conditions=list(conditions), stage1_dir=str(stage1),
         fixed_bv_params=json.loads(pjson.read_text()), options=SCALE_OPTIONS+common,
-        note="residue ln PF targets (bradykinin-undone k_obs, bradykinin-corrected k_int); stage 1 one BV scale per "
-             "condition on residues 20-80 with uniform weights; stage 2 frame weights only, BV pinned, "
+        bv_approach=a.bv_approach, anchor=a.anchor if a.bv_approach == "offset" else None,
+        note="residue ln PF targets (bradykinin-undone k_obs, bradykinin-corrected k_int); stage 1 "
+             + ("one BV scale per condition on residues 20-80" if a.bv_approach == "scale" else
+                f"one ln PF offset per condition, matched median on residues {a.anchor}, (bc, bh) = (0.35, 2.0), "
+                "no clamp")
+             + " with uniform weights; stage 2 frame weights only, BV pinned, "
              "reverse KL(w||uniform) weight 1/S, Adam inner step 0.1; selection on final states"), indent=2))
     print(f"Stage 2: {len(cmds)} jobs x 3 splits -> {out}", flush=True)
     run_jobs(cmds, a.jobs, out/"logs")

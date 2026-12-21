@@ -101,8 +101,9 @@ class BV_offset_Model_Parameters(BV_Model_Parameters):
     offset). With all offsets at 0 the model equals BV_Model_Parameters.
 
     log_k_offsets is a dynamic (trainable) slot and is not projected; select it with
-    trainable_model_parameters=frozenset({"log_k_offsets"}) to fit only the offsets. Only the uptake forward
-    pass applies the offsets.
+    trainable_model_parameters=frozenset({"log_k_offsets"}) to fit only the offsets. BV_uptake_ForwardPass
+    applies them to k_int; BV_ForwardPass (residue ln PF) applies them as ln PF[r] - sum_g A[r, g] *
+    log_k_offsets[g], the same model since k_obs = k_int / PF.
     """
 
     log_k_offsets: Array = field(default_factory=lambda: jnp.zeros((0,)))

@@ -69,7 +69,6 @@ FEATURE_NAMES = {
 }
 
 # Macro-cluster display colours (matching inertia_moments_clustering.py)
-CLUSTER_COLOURS = {"Rod": "grey", "Wavy": "blue", "Compact": "orange"}
 MACRO_NAMES = ["Rod", "Wavy", "Compact"]
 CTAIL_THRESHOLD_DEFAULT = None  # None implies use median of data
 SUBTYPE_FEATURE_DIRECTIONS = {
@@ -126,6 +125,8 @@ REFERENCES = {name: resolve_reference_path(path) for name, path in _REFS_RAW.ite
 
 REF_MARKERS = {"Rod (AF)": "*", "Hairpin": "D", "Compact": "^"}
 REF_COLORS = {"Rod (AF)": "#d62728", "Hairpin": "#1f77b4", "Compact": "#2ca02c"}
+# coarse clusters take the colour of their starting structure (was Rod grey, Wavy blue, Compact orange)
+CLUSTER_COLOURS = {"Rod": REF_COLORS["Rod (AF)"], "Wavy": REF_COLORS["Hairpin"], "Compact": REF_COLORS["Compact"]}
 
 # ============================================================================
 # Data loading functions
@@ -343,35 +344,40 @@ def aggregate_weight_rows(
 def load_condition_bv_params(
     metric_dir: Path,
     cfg: ExperimentConfig,
-) -> dict[str, tuple[float, float]]:
-    """Load and average fitted bv_bc and bv_bh parameters across replicates for each condition."""
-    condition_params: dict[str, tuple[float, float]] = {}
+) -> dict[str, tuple[float, float, float]]:
+    """Load and average fitted bv_bc, bv_bh and the ln PF offset (log_pf_offset, 0 when absent) across
+    replicates for each condition."""
+    default = (0.35, 2.0, 0.0)
+    condition_params: dict[str, tuple[float, float, float]] = {}
     for condition in cfg.ensembles:
         npz_files = list(metric_dir.glob(f"{condition}_*_selected.npz"))
         if not npz_files:
-            condition_params[condition] = (0.35, 2.0)
+            condition_params[condition] = default
             continue
 
         bcs = []
         bhs = []
+        offs = []
         for npz_file in npz_files:
             try:
                 data = np.load(npz_file)
                 if "bv_bc" in data and "bv_bh" in data:
                     bcs.append(data["bv_bc"])
                     bhs.append(data["bv_bh"])
+                    offs.append(data["log_pf_offset"] if "log_pf_offset" in data else np.zeros(1))
             except Exception as e:
                 print(f"WARNING: failed to load params from {npz_file}: {e}")
 
         if bcs and bhs:
             mean_bc = np.nanmean(np.concatenate(bcs))
             mean_bh = np.nanmean(np.concatenate(bhs))
+            mean_off = np.nanmean(np.concatenate(offs))
             if np.isnan(mean_bc) or np.isnan(mean_bh):
-                condition_params[condition] = (0.35, 2.0)
+                condition_params[condition] = default
             else:
-                condition_params[condition] = (float(mean_bc), float(mean_bh))
+                condition_params[condition] = (float(mean_bc), float(mean_bh), float(mean_off))
         else:
-            condition_params[condition] = (0.35, 2.0)
+            condition_params[condition] = default
 
     return condition_params
 
@@ -445,12 +451,12 @@ def plot_feature_distributions_per_metric(
         # Get weights and params for this condition
         weights = condition_weights[condition]
         color = cfg.style.ensemble_colors.get(condition, "#808080")
-        bc, bh = condition_params.get(condition, (0.35, 2.0))
-        print(f"  {condition}: weights ESS = {compute_effective_sample_size(weights):.1f}, fitted BV params: bc = {bc:.4f}, bh = {bh:.4f}")
+        bc, bh, delta = condition_params.get(condition, (0.35, 2.0, 0.0))
+        print(f"  {condition}: weights ESS = {compute_effective_sample_size(weights):.1f}, fitted BV params: bc = {bc:.4f}, bh = {bh:.4f}, ln PF offset = {delta:.4f}")
 
         # Compute condition-specific protection factors
         if heavy_contacts is not None and acceptor_contacts is not None and resid_to_idx is not None:
-            log_pf_cond = bc * heavy_contacts + bh * acceptor_contacts
+            log_pf_cond = bc * heavy_contacts + bh * acceptor_contacts + delta
             nac_prot_cond = compute_region_mean_log_pf(log_pf_cond, resid_to_idx, NAC_RANGE)
             p2_prot_cond = compute_region_mean_log_pf(log_pf_cond, resid_to_idx, P2_RANGE)
             ctail_prot_cond = compute_region_mean_log_pf(log_pf_cond, resid_to_idx, CTAIL_RANGE)

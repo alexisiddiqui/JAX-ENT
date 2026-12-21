@@ -11,7 +11,7 @@ Writes <out>/coarse_states_per_split.csv, coarse_states_summary.csv and, per fit
 coarse_populations_<loss>.png and coarse_ddF_vs_buffer_<loss>.png.
 "Tris_only" is the experimental buffer condition; "Tris-MD" / "control-MD" are the simulated ensembles.
 
-  python jaxent/examples/4_aSyn/analysis/compare_md_truncations_aSyn.py [--out <dir>]
+  python jaxent/examples/4_aSyn/analysis/compare_md_truncations_aSyn.py [--out <dir>] [--bv-approach scale|offset|offset71]
 """
 from __future__ import annotations
 
@@ -33,7 +33,24 @@ DATA = EX / "data"
 SPLIT = "seqclu3_strat_segment_noNtip"
 CONDITIONS = ("Tris_only", "Extracellular", "Intracellular", "Lysosomal")
 RULES = ("ruleD_gci", "ruleD_gci_ens", "val_sigma_mse_min", "val_mse_min")
+# manuscript names of the selectors and fit losses for page titles. SigmaMSE is the manuscript fit loss and is not
+# named in titles; the seqclu3 split scheme is the same in every fit and is not named either.
+RULE_LABEL = {"ruleD_gci": "GCI", "ruleD_gci_ens": "GCI-ens",
+              "val_sigma_mse_min": r"min validation $\mathcal{L}_{\Sigma\mathrm{MSE}}$",
+              "val_mse_min": r"min validation $\mathcal{L}_{\mathrm{MSE}}$"}
+LOSS_LABEL = {"SigmaMSE": r"$\mathcal{L}_{\Sigma\mathrm{MSE}}$", "MSE": r"$\mathcal{L}_{\mathrm{MSE}}$"}
+# phrases that page-title wrapping keeps on one line (composite.wrap_title keep=)
+TITLE_KEEP = ("res 19–21 + 71–76", "res 71–76", "res 20–80", "N-tip 2–9 masked", "scaled BV", "fixed ln PF offset",
+              "mean ± SD over 3 splits", "reverse KL", "2000 steps")
+
+
+def selector_text(rule, loss="SigmaMSE"):
+    """'selector GCI' (+ ', fit loss L_MSE' when the loss is not the manuscript SigmaMSE)."""
+    return f"selector {RULE_LABEL[rule]}" + ("" if loss == "SigmaMSE" else f", fit loss {LOSS_LABEL[loss]}")
 STATES = ("Compact", "Rod", "Wavy")
+# coarse-state colours = the starting-structure colours (Rod (AF) red, Hairpin -> Wavy blue, Compact green;
+#  plot_feature_distributions_aSyn_conditions.REF_COLORS)
+STATE_COLOURS = {"Compact": "#2ca02c", "Rod": "#d62728", "Wavy": "#1f77b4"}
 LOSSES = ("SigmaMSE", "MSE")
 # (MD ensemble, aggregate MD time in us over the 9 replicates (truncate_trajectories.sh: proportional prefix of each
 #  replicate; the full set is 1.08 us), run-dir pattern with {loss}, coarse-label dir)
@@ -45,17 +62,39 @@ CAMPAIGNS = (
     ("control-MD", 0.5, "_resPF_seqclu3_control0.5us_{loss}_2000_20261114", "_cluster_inertia_control_0.5us"),
     ("control-MD", 1.08, "_resPF_seqclu3_control1.0us_{loss}_2000_20261114", "_cluster_inertia_control"),
 )
-COND_COLOUR = {"Tris_only": "0.25", "Extracellular": "#1f77b4", "Intracellular": "#2ca02c", "Lysosomal": "#d62728"}
+# Fixed ln PF offset campaigns (2026-12-07): BV (0.35, 2.0) + delta, matched median on residues 19-21 + 71-76, no clamp;
+# SigmaMSE only (fitting/_campaign_offset_20261207.sh).
+OFFSET_CAMPAIGNS = (
+    ("Tris-MD", 0.25, "_resPF_offset_seqclu3_tris0.25us_{loss}_2000_20261207", "_cluster_inertia_tris_0.25us"),
+    ("Tris-MD", 0.5, "_resPF_offset_seqclu3_tris0.5us_{loss}_2000_20261207", "_cluster_inertia_tris_0.5us"),
+    ("Tris-MD", 1.08, "_resPF_offset_seqclu3_tris1.0us_{loss}_2000_20261207", "_cluster_inertia"),
+    ("control-MD", 0.25, "_resPF_offset_seqclu3_control0.25us_{loss}_2000_20261207", "_cluster_inertia_control_0.25us"),
+    ("control-MD", 0.5, "_resPF_offset_seqclu3_control0.5us_{loss}_2000_20261207", "_cluster_inertia_control_0.5us"),
+    ("control-MD", 1.08, "_resPF_offset_seqclu3_control1.0us_{loss}_2000_20261207", "_cluster_inertia_control"),
+)
+# Same, with the offset matched on residues 71-76 only (2026-12-08, fitting/_campaign_offset71_20261208.sh).
+OFFSET71_CAMPAIGNS = tuple((md, length, pattern.replace("_resPF_offset_", "_resPF_offset71_").replace("20261207", "20261208"),
+                            cdir) for md, length, pattern, cdir in OFFSET_CAMPAIGNS)
+CAMPAIGN_SETS = {"scale": (CAMPAIGNS, LOSSES), "offset": (OFFSET_CAMPAIGNS, ("SigmaMSE",)),
+                 "offset71": (OFFSET71_CAMPAIGNS, ("SigmaMSE",))}
+# default output directory and page-title note per campaign set
+CAMPAIGN_OUT = {"scale": "_md_truncations_20261114", "offset": "_md_truncations_offset_20261207",
+                "offset71": "_md_truncations_offset71_20261208"}
+CAMPAIGN_NOTE = {"scale": "", "offset": "; fixed ln PF offset (matched median, res 19–21 + 71–76)",
+                 "offset71": "; fixed ln PF offset (matched median, res 71–76)"}
+# buffer-condition colours, kept clear of the state colours (STATE_COLOURS: red / blue / green): Tris-only dark grey,
+# Extracellular / Intracellular a light / deep purple pair, Lysosomal gold
+COND_COLOUR = {"Tris_only": "0.25", "Extracellular": "#a083c9", "Intracellular": "#54278f", "Lysosomal": "#d9a000"}
 MD_STYLE = {"Tris-MD": dict(ls="-", marker="o"), "control-MD": dict(ls="--", marker="s")}
 
 
-def collect():
+def collect(campaigns=CAMPAIGNS, losses=LOSSES):
     rows = []
-    for md, length, pattern, cdir in CAMPAIGNS:
+    for md, length, pattern, cdir in campaigns:
         labels = np.load(DATA / cdir / "coarse_cluster_labels.npy", allow_pickle=True)
         M = np.stack([labels == s for s in STATES]).astype(float)
         prior = M.mean(1)
-        for loss in LOSSES:
+        for loss in losses:
             ext = FIT / pattern.format(loss=loss) / "_selection" / "_extracted"
             if not ext.exists():
                 print(f"missing: {ext}")
@@ -133,11 +172,20 @@ def plot(s, loss, kind, out):
 
 
 def main():
+    global FIT
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--out", type=Path, default=HERE / "_md_truncations_20261114")
+    ap.add_argument("--out", type=Path, default=None,
+                    help="default: CAMPAIGN_OUT[--bv-approach]")
+    ap.add_argument("--bv-approach", choices=sorted(CAMPAIGN_SETS), default="scale",
+                    help="scale: BV scale s on 20-80 (2026-11-14 runs); offset: fixed ln PF offset matched on 19-21 + 71-76 "
+                         "(2026-12-07 runs); offset71: the same matched on 71-76 (2026-12-08 runs)")
+    ap.add_argument("--fit-root", type=Path, default=FIT,
+                    help="fitting dir that holds the runs (default: this checkout's fitting/)")
     args = ap.parse_args()
+    FIT = args.fit_root
+    args.out = args.out or HERE / CAMPAIGN_OUT[args.bv_approach]
     args.out.mkdir(parents=True, exist_ok=True)
-    t = collect()
+    t = collect(*CAMPAIGN_SETS[args.bv_approach])
     t.to_csv(args.out / "coarse_states_per_split.csv", index=False)
     s = summarise(t)
     s.to_csv(args.out / "coarse_states_summary.csv", index=False)
