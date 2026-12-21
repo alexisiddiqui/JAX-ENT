@@ -1,0 +1,122 @@
+example: 2_CrossValidation
+description: 'MoPrP uptake and opening restraints (thesis chapter: MoPrP). Bundles are unpacked into the example
+  directory of a repository checkout.'
+bundles:
+  inputs:
+    version: 1
+    gdrive_id: null
+    sha256: a8686144f63fc24478f49afbe62958a31607ed9ff5cd40f377475e1dd9cb3d6e
+    description: 'Gitignored inputs read by fitting/jaxENT/run_moprp_recipe_sidecars.py (phases prepare, pool-prior,
+      his-prior, p1-prior, p2-prior, fit), analysis/select_moprp_recipe_sidecars.py and analysis/plot_moprp_narrative_bars.py:
+      the peptide uptake data (moprp.dexp/weights/times/seq, structure-numbered segments, median.pfact), the A101/k109
+      features of both AF2 pools and the single-structure (frame 4334) features, the template optimisation config,
+      the His-offset summary, the state-ratio recovery targets and the two cluster-assignment tables. Tracked inputs
+      (data/MoPrP_recipe_inputs incl. p0_hierarchy.json, expfact_kint_pH4p4_298K_min.dat) come with the repository
+      and are not repeated here.'
+    upstream: 'Peptide data: Moulick-lab MoPrP HDX-MS (moprp.* files) with segments from data/extract_data_ValDX.py.
+      Features: featurise_CrossVal_MSAss_Filtered.py, A101 numbering, HDXrate poly pD4.0 298 K intrinsic rates (k109),
+      single4334 from the one-frame max-pLDDT PDB. Clusters: data/cluster_traj.sh (500 representatives per pool)
+      and the clustering analysis. state_ratios.json: analysis/calculate_state_ratios.py (two-state dG 2.2/3.1).
+      state_ratios_cumulative.json: written by data/build_moprp_p0_hierarchy.py (needs the study tier); it existed
+      only in the asyn-recipe-rerun worktree. His-offset summary: analysis/fit_moprp_his_offset.py --region expfact0.
+      Template config: the 2026-10-23 policy-sidecar campaign.'
+    paths:
+    - data/_MoPrP/moprp.dexp
+    - data/_MoPrP/moprp.weights
+    - data/_MoPrP/moprp.times
+    - data/_MoPrP/moprp.seq
+    - data/_MoPrP/median.pfact
+    - data/_MoPrP/_output/MoPrP_segments.txt
+    - fitting/jaxENT/_featurise_a101_k109
+    - fitting/jaxENT/_featurise_a101_k109_single4334
+    - fitting/jaxENT/_moprp_policy_sidecars_rate_fresh_20261023/sequence_cluster/MoPrP_rate_AF2_filtered_MSE_maxent_sequence_cluster_split000_maxent1000/MoPrP_rate_AF2_filtered_MSE_maxent_sequence_cluster_split000_maxent1000_config.json
+    - analysis/_moprp_his_offset_expfact0_20261122/summary.json
+    - analysis/state_ratios.json
+    - analysis/state_ratios_cumulative.json
+    - analysis/_MoPrP_analysis_clusters_feature_spec_AF2_test/clusters/AF2_MSAss/AF2_MSAss_frame_to_cluster.csv
+    - analysis/_MoPrP_analysis_clusters_feature_spec_AF2_test/clusters/AF2_Filtered/AF2_Filtered_frame_to_cluster.csv
+  golden:
+    version: 1
+    gdrive_id: null
+    sha256: 5e1b31c7d34bee6dafe7414a9085f37e1d2b31979317ca594a7a0bcd4fde979a
+    description: 'Regression references from the _moprp_bv_prior_20261116 campaign: manifest and bv_priors, all
+      p0 variants (incl. hierC_p1/hierC_p2 added by the p1-prior/p2-prior phases), prepared features and datasplits,
+      the smoke-test run (AF2_MSAss, kl_hierCsoft_p0 cal-poolhis-offset frame_uptake, blocks split 0, S index 0),
+      the selection tables of the four analysis directories behind the narrative bars plus the plot outputs (narrative_folds/summary.csv),
+      and the 21 fit histories that the p1-prior (pool_xa2C selection) and p2-prior (p1 selection) phases read.'
+    paths:
+    - fitting/jaxENT/_moprp_bv_prior_20261116/manifest.json
+    - fitting/jaxENT/_moprp_bv_prior_20261116/bv_priors.json
+    - fitting/jaxENT/_moprp_bv_prior_20261116/p0
+    - fitting/jaxENT/_moprp_bv_prior_20261116/features
+    - fitting/jaxENT/_moprp_bv_prior_20261116/datasplits
+    - fitting/jaxENT/_moprp_bv_prior_20261116/specs/MoPrP_frame_uptake_AF2_MSAss_sigMSE_kl_hierCsoft_p0_adam0.1_cal-poolhis-offset-frameuptake_blocks_split000_S00_0.0003162.json
+    - fitting/jaxENT/_moprp_bv_prior_20261116/runs/AF2_MSAss/kl_hierCsoft_p0_adam0.1_cal-poolhis-offset-frameuptake/split000/MoPrP_frame_uptake_AF2_MSAss_sigMSE_kl_hierCsoft_p0_adam0.1_cal-poolhis-offset-frameuptake_blocks_split000_S00_0.0003162
+    - analysis/_moprp_pool_xa2C_20261122/selection.csv
+    - analysis/_moprp_pool_xa2C_20261122/summary.csv
+    - analysis/_moprp_pool_xa2C_20261122/select.log
+    - analysis/_moprp_pool_xa2C_20261122/results_tables.md
+    - analysis/_moprp_pool_xa2C_20261122/numpy_reference_sweep.csv
+    - analysis/_moprp_p1_20261124/selection.csv
+    - analysis/_moprp_p1_20261124/summary.csv
+    - analysis/_moprp_p1_20261124/select.log
+    - analysis/_moprp_p1_20261124/results_tables.md
+    - analysis/_moprp_p1_20261124/numpy_reference_sweep.csv
+    - analysis/_moprp_nosoft_20261126/selection.csv
+    - analysis/_moprp_nosoft_20261126/summary.csv
+    - analysis/_moprp_nosoft_20261126/select.log
+    - analysis/_moprp_nosoft_20261126/results_tables.md
+    - analysis/_moprp_nosoft_20261126/numpy_reference_sweep.csv
+    - analysis/_moprp_p2_rw_20261128/selection.csv
+    - analysis/_moprp_p2_rw_20261128/summary.csv
+    - analysis/_moprp_p2_rw_20261128/select.log
+    - analysis/_moprp_p2_rw_20261128/results_tables.md
+    - analysis/_moprp_p2_rw_20261128/numpy_reference_sweep.csv
+    - analysis/_moprp_nosoft_20261126/restraint_on_off.md
+    - analysis/_moprp_narrative_bars_20261130/narrative_folds.csv
+    - analysis/_moprp_narrative_bars_20261130/narrative_summary.csv
+    - fitting/jaxENT/_moprp_bv_prior_20261116/runs/AF2_MSAss/kl_hierCsoft_u_adam0.1_cal-pool-offset-frameuptake_xa2C/split000/MoPrP_frame_uptake_AF2_MSAss_sigMSE_kl_hierCsoft_u_adam0.1_cal-pool-offset-frameuptake_xa2C_blocks_split000_S28_1/MoPrP_frame_uptake_AF2_MSAss_sigMSE_kl_hierCsoft_u_adam0.1_cal-pool-offset-frameuptake_xa2C_blocks_split000_S28_1_results.hdf5
+    - fitting/jaxENT/_moprp_bv_prior_20261116/runs/AF2_MSAss/kl_hierCsoft_u_adam0.1_cal-pool-offset-frameuptake_xa2C/split001/MoPrP_frame_uptake_AF2_MSAss_sigMSE_kl_hierCsoft_u_adam0.1_cal-pool-offset-frameuptake_xa2C_blocks_split001_S17_0.04217/MoPrP_frame_uptake_AF2_MSAss_sigMSE_kl_hierCsoft_u_adam0.1_cal-pool-offset-frameuptake_xa2C_blocks_split001_S17_0.04217_results.hdf5
+    - fitting/jaxENT/_moprp_bv_prior_20261116/runs/AF2_MSAss/kl_hierCsoft_u_adam0.1_cal-pool-offset-frameuptake_xa2C/split002/MoPrP_frame_uptake_AF2_MSAss_sigMSE_kl_hierCsoft_u_adam0.1_cal-pool-offset-frameuptake_xa2C_blocks_split002_S31_2.371/MoPrP_frame_uptake_AF2_MSAss_sigMSE_kl_hierCsoft_u_adam0.1_cal-pool-offset-frameuptake_xa2C_blocks_split002_S31_2.371_results.hdf5
+    - fitting/jaxENT/_moprp_bv_prior_20261116/runs/AF2_MSAss/kl_hierCsoft_u_adam0.1_cal-pool-offset-frameuptake_xa2C/split003/MoPrP_frame_uptake_AF2_MSAss_sigMSE_kl_hierCsoft_u_adam0.1_cal-pool-offset-frameuptake_xa2C_blocks_split003_S23_0.2371/MoPrP_frame_uptake_AF2_MSAss_sigMSE_kl_hierCsoft_u_adam0.1_cal-pool-offset-frameuptake_xa2C_blocks_split003_S23_0.2371_results.hdf5
+    - fitting/jaxENT/_moprp_bv_prior_20261116/runs/AF2_MSAss/kl_hierCsoft_u_adam0.1_cal-pool-offset-frameuptake_xa2C/split004/MoPrP_frame_uptake_AF2_MSAss_sigMSE_kl_hierCsoft_u_adam0.1_cal-pool-offset-frameuptake_xa2C_blocks_split004_S28_1/MoPrP_frame_uptake_AF2_MSAss_sigMSE_kl_hierCsoft_u_adam0.1_cal-pool-offset-frameuptake_xa2C_blocks_split004_S28_1_results.hdf5
+    - fitting/jaxENT/_moprp_bv_prior_20261116/runs/AF2_MSAss/kl_hierCsoft_u_adam0.1_cal-pool-offset-frameuptake_xa2C/split005/MoPrP_frame_uptake_AF2_MSAss_sigMSE_kl_hierCsoft_u_adam0.1_cal-pool-offset-frameuptake_xa2C_blocks_split005_S17_0.04217/MoPrP_frame_uptake_AF2_MSAss_sigMSE_kl_hierCsoft_u_adam0.1_cal-pool-offset-frameuptake_xa2C_blocks_split005_S17_0.04217_results.hdf5
+    - fitting/jaxENT/_moprp_bv_prior_20261116/runs/AF2_filtered/kl_hierCsoft_u_adam0.1_cal-pool-offset-frameuptake_xa2C/split000/MoPrP_frame_uptake_AF2_filtered_sigMSE_kl_hierCsoft_u_adam0.1_cal-pool-offset-frameuptake_xa2C_blocks_split000_S32_3.162/MoPrP_frame_uptake_AF2_filtered_sigMSE_kl_hierCsoft_u_adam0.1_cal-pool-offset-frameuptake_xa2C_blocks_split000_S32_3.162_results.hdf5
+    - fitting/jaxENT/_moprp_bv_prior_20261116/runs/AF2_filtered/kl_hierCsoft_u_adam0.1_cal-pool-offset-frameuptake_xa2C/split002/MoPrP_frame_uptake_AF2_filtered_sigMSE_kl_hierCsoft_u_adam0.1_cal-pool-offset-frameuptake_xa2C_blocks_split002_S32_3.162/MoPrP_frame_uptake_AF2_filtered_sigMSE_kl_hierCsoft_u_adam0.1_cal-pool-offset-frameuptake_xa2C_blocks_split002_S32_3.162_results.hdf5
+    - fitting/jaxENT/_moprp_bv_prior_20261116/runs/AF2_filtered/kl_hierCsoft_u_adam0.1_cal-pool-offset-frameuptake_xa2C/split003/MoPrP_frame_uptake_AF2_filtered_sigMSE_kl_hierCsoft_u_adam0.1_cal-pool-offset-frameuptake_xa2C_blocks_split003_S29_1.334/MoPrP_frame_uptake_AF2_filtered_sigMSE_kl_hierCsoft_u_adam0.1_cal-pool-offset-frameuptake_xa2C_blocks_split003_S29_1.334_results.hdf5
+    - fitting/jaxENT/_moprp_bv_prior_20261116/runs/AF2_filtered/kl_hierCsoft_u_adam0.1_cal-pool-offset-frameuptake_xa2C/split004/MoPrP_frame_uptake_AF2_filtered_sigMSE_kl_hierCsoft_u_adam0.1_cal-pool-offset-frameuptake_xa2C_blocks_split004_S32_3.162/MoPrP_frame_uptake_AF2_filtered_sigMSE_kl_hierCsoft_u_adam0.1_cal-pool-offset-frameuptake_xa2C_blocks_split004_S32_3.162_results.hdf5
+    - fitting/jaxENT/_moprp_bv_prior_20261116/runs/AF2_MSAss/kl_hierCp1soft_p0_adam0.1_cal-poolhis-offset-frameuptake/split000/MoPrP_frame_uptake_AF2_MSAss_sigMSE_kl_hierCp1soft_p0_adam0.1_cal-poolhis-offset-frameuptake_blocks_split000_S26_0.5623/MoPrP_frame_uptake_AF2_MSAss_sigMSE_kl_hierCp1soft_p0_adam0.1_cal-poolhis-offset-frameuptake_blocks_split000_S26_0.5623_results.hdf5
+    - fitting/jaxENT/_moprp_bv_prior_20261116/runs/AF2_MSAss/kl_hierCp1soft_p0_adam0.1_cal-poolhis-offset-frameuptake/split002/MoPrP_frame_uptake_AF2_MSAss_sigMSE_kl_hierCp1soft_p0_adam0.1_cal-poolhis-offset-frameuptake_blocks_split002_S31_2.371/MoPrP_frame_uptake_AF2_MSAss_sigMSE_kl_hierCp1soft_p0_adam0.1_cal-poolhis-offset-frameuptake_blocks_split002_S31_2.371_results.hdf5
+    - fitting/jaxENT/_moprp_bv_prior_20261116/runs/AF2_MSAss/kl_hierCp1soft_p0_adam0.1_cal-poolhis-offset-frameuptake/split003/MoPrP_frame_uptake_AF2_MSAss_sigMSE_kl_hierCp1soft_p0_adam0.1_cal-poolhis-offset-frameuptake_blocks_split003_S21_0.1334/MoPrP_frame_uptake_AF2_MSAss_sigMSE_kl_hierCp1soft_p0_adam0.1_cal-poolhis-offset-frameuptake_blocks_split003_S21_0.1334_results.hdf5
+    - fitting/jaxENT/_moprp_bv_prior_20261116/runs/AF2_MSAss/kl_hierCp1soft_p0_adam0.1_cal-poolhis-offset-frameuptake/split004/MoPrP_frame_uptake_AF2_MSAss_sigMSE_kl_hierCp1soft_p0_adam0.1_cal-poolhis-offset-frameuptake_blocks_split004_S31_2.371/MoPrP_frame_uptake_AF2_MSAss_sigMSE_kl_hierCp1soft_p0_adam0.1_cal-poolhis-offset-frameuptake_blocks_split004_S31_2.371_results.hdf5
+    - fitting/jaxENT/_moprp_bv_prior_20261116/runs/AF2_MSAss/kl_hierCp1soft_p0_adam0.1_cal-poolhis-offset-frameuptake/split005/MoPrP_frame_uptake_AF2_MSAss_sigMSE_kl_hierCp1soft_p0_adam0.1_cal-poolhis-offset-frameuptake_blocks_split005_S02_0.0005623/MoPrP_frame_uptake_AF2_MSAss_sigMSE_kl_hierCp1soft_p0_adam0.1_cal-poolhis-offset-frameuptake_blocks_split005_S02_0.0005623_results.hdf5
+    - fitting/jaxENT/_moprp_bv_prior_20261116/runs/AF2_filtered/kl_hierCp1soft_p0_adam0.1_cal-poolhis-offset-frameuptake/split000/MoPrP_frame_uptake_AF2_filtered_sigMSE_kl_hierCp1soft_p0_adam0.1_cal-poolhis-offset-frameuptake_blocks_split000_S32_3.162/MoPrP_frame_uptake_AF2_filtered_sigMSE_kl_hierCp1soft_p0_adam0.1_cal-poolhis-offset-frameuptake_blocks_split000_S32_3.162_results.hdf5
+    - fitting/jaxENT/_moprp_bv_prior_20261116/runs/AF2_filtered/kl_hierCp1soft_p0_adam0.1_cal-poolhis-offset-frameuptake/split001/MoPrP_frame_uptake_AF2_filtered_sigMSE_kl_hierCp1soft_p0_adam0.1_cal-poolhis-offset-frameuptake_blocks_split001_S29_1.334/MoPrP_frame_uptake_AF2_filtered_sigMSE_kl_hierCp1soft_p0_adam0.1_cal-poolhis-offset-frameuptake_blocks_split001_S29_1.334_results.hdf5
+    - fitting/jaxENT/_moprp_bv_prior_20261116/runs/AF2_filtered/kl_hierCp1soft_p0_adam0.1_cal-poolhis-offset-frameuptake/split002/MoPrP_frame_uptake_AF2_filtered_sigMSE_kl_hierCp1soft_p0_adam0.1_cal-poolhis-offset-frameuptake_blocks_split002_S29_1.334/MoPrP_frame_uptake_AF2_filtered_sigMSE_kl_hierCp1soft_p0_adam0.1_cal-poolhis-offset-frameuptake_blocks_split002_S29_1.334_results.hdf5
+    - fitting/jaxENT/_moprp_bv_prior_20261116/runs/AF2_filtered/kl_hierCp1soft_p0_adam0.1_cal-poolhis-offset-frameuptake/split003/MoPrP_frame_uptake_AF2_filtered_sigMSE_kl_hierCp1soft_p0_adam0.1_cal-poolhis-offset-frameuptake_blocks_split003_S25_0.4217/MoPrP_frame_uptake_AF2_filtered_sigMSE_kl_hierCp1soft_p0_adam0.1_cal-poolhis-offset-frameuptake_blocks_split003_S25_0.4217_results.hdf5
+    - fitting/jaxENT/_moprp_bv_prior_20261116/runs/AF2_filtered/kl_hierCp1soft_p0_adam0.1_cal-poolhis-offset-frameuptake/split004/MoPrP_frame_uptake_AF2_filtered_sigMSE_kl_hierCp1soft_p0_adam0.1_cal-poolhis-offset-frameuptake_blocks_split004_S31_2.371/MoPrP_frame_uptake_AF2_filtered_sigMSE_kl_hierCp1soft_p0_adam0.1_cal-poolhis-offset-frameuptake_blocks_split004_S31_2.371_results.hdf5
+    - fitting/jaxENT/_moprp_bv_prior_20261116/runs/AF2_filtered/kl_hierCp1soft_p0_adam0.1_cal-poolhis-offset-frameuptake/split005/MoPrP_frame_uptake_AF2_filtered_sigMSE_kl_hierCp1soft_p0_adam0.1_cal-poolhis-offset-frameuptake_blocks_split005_S00_0.0003162/MoPrP_frame_uptake_AF2_filtered_sigMSE_kl_hierCp1soft_p0_adam0.1_cal-poolhis-offset-frameuptake_blocks_split005_S00_0.0003162_results.hdf5
+  study:
+    version: 1
+    gdrive_id: null
+    sha256: 1b00f8ecd47ff28fcd16ecc17912837166448e45928d2f1c943b7758f0b8805c
+    description: 'Optional. The few files of the recovery-gulf study (artifacts/recovery_gulf_20261103, REPO-root
+      relative) that data/build_moprp_p0_hierarchy.py (d0_common, c0_common, d2a_Q) and the runner prepare cross-check
+      (q0_common, d0b_solvers, p1_models, d2_indicators, d3_weights) import or read, plus q3_selected.csv (select
+      published column) and the two all_frames_features.csv tables read by d0_common.frame_features. d0_common holds
+      the upstream definition of the p0 hierarchy. Study code uses cwd-relative paths: run from the repository root.'
+    root: repo
+    notes: 'Paths are repository-root relative (root: repo) because artifacts/ sits beside jaxent/, outside the
+      example directory.'
+    paths:
+    - artifacts/recovery_gulf_20261103/dg/d0_common.py
+    - artifacts/recovery_gulf_20261103/dg/d0b_solvers.py
+    - artifacts/recovery_gulf_20261103/dg/d2_indicators.npz
+    - artifacts/recovery_gulf_20261103/dg/d2a_Q.npz
+    - artifacts/recovery_gulf_20261103/dg/d3_weights.npz
+    - artifacts/recovery_gulf_20261103/gci2/c0_common.py
+    - artifacts/recovery_gulf_20261103/selgci/q0_common.py
+    - artifacts/recovery_gulf_20261103/selgci/q3_selected.csv
+    - artifacts/recovery_gulf_20261103/pop/p1_models.json
+    - jaxent/examples/2_CrossValidation/analysis/_MoPrP_analysis_clusters_feature_spec_AF2_test/clusters/AF2_MSAss/AF2_MSAss_all_frames_features.csv
+    - jaxent/examples/2_CrossValidation/analysis/_MoPrP_analysis_clusters_feature_spec_AF2_test/clusters/AF2_Filtered/AF2_Filtered_all_frames_features.csv

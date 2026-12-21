@@ -1,0 +1,141 @@
+example: 4_aSyn
+description: 'alpha-synuclein conditions and sampling (thesis chapter: alpha-synuclein). Bundles are unpacked into
+  the example directory of a repository checkout. Covers the documented "offset71" campaign (anchor 71-76 offset,
+  reverse-KL, SigmaMSE, 2000 steps, 3 seqclu3 splits, 12 strengths, 4 conditions) for the 7 ensembles shaw, tris1.0us,
+  control1.0us, tris0.5us, control0.5us, tris0.25us, control0.25us.'
+bundles:
+  inputs:
+    version: 1
+    gdrive_id: null
+    sha256: 71637a2916ed421db2999090a4284e197700ee1459e6596a1100654e3eb1b20a
+    description: 'Everything stage 1 (calibrate_bv_scale_aSyn.py --approach offset --anchor 71-76), stage 2 (optimise_aSyn_conditions_BV.py)
+      and analysis/select_asyn_residue_pf.py read, for all 7 ensembles and 4 conditions: per-ensemble BV features.npz
+      + topology.json (pass the directory with --features-dir), the aSyn_PF_<cond> residue targets, sigma and k_obs
+      tables, the seqclu3_strat_segment_noNtip splits with precision_measured.npz, and the replicate N_eff table
+      used by the selection. The workbook, k_obs_SD and bradykinin kint correction are included as provenance for
+      extract_PF.py. No raw trajectories.'
+    upstream: 'Targets: data/extract_PF.py from ac2c03183_si_002.xlsx (kints with calibrate_kint_bradykinin.py;
+      residues 2-9 masked, measurement groups kept). Features: jaxent featurisation (BV, bc 0.35/bh 2.0 sweeps as
+      in data/cluster_aSyn.sh and data/featurise_benchmark.sh) of the combined trajectories data/_aSyn/{tris,control}_MD/
+      *_all_combined[_0.5us|_0.25us].xtc (3 starting families x 3 replicates x 120 ns per condition; proportional
+      truncations via data/truncate_trajectories.sh; see data/CONTROL_MD_PROVENANCE.md) and shaw_MD/shaw_all_combined.xtc
+      (Shaw-MD, PED00543-5, Borthakur 2025, 3 x 30 us; data/combine_shaw_trajectories.py, frame_sources.csv). The
+      20-component shape model is fitted on full Tris-MD with data/inertia_moments_clustering.py and the other ensembles
+      and truncations are projected with data/project_tris_clusters.py and data/cluster_benchmark_ensembles.py (cluster
+      outputs are not read by the offset71 fits). Splits: fitting/make_stratified_segment_splits_aSyn.py --n-clusters
+      3 --name seqclu3_strat_segment_noNtip (precision from sequence_cluster_noNtip). N_eff table: analysis/ensemble_neff_walk.py
+      (exact argv not recorded). Raw MD is not bundled (xtc, several GB) and must be obtained from the sources above.'
+    paths:
+    - data/_aSyn/shaw_MD/features/features.npz
+    - data/_aSyn/shaw_MD/features/topology.json
+    - data/_aSyn/tris_MD/features/features.npz
+    - data/_aSyn/tris_MD/features/topology.json
+    - data/_aSyn/control_MD/features/features.npz
+    - data/_aSyn/control_MD/features/topology.json
+    - data/_aSyn/tris_MD/features_0.5us/features.npz
+    - data/_aSyn/tris_MD/features_0.5us/topology.json
+    - data/_aSyn/control_MD/features_0.5us/features.npz
+    - data/_aSyn/control_MD/features_0.5us/topology.json
+    - data/_aSyn/tris_MD/features_0.25us/features.npz
+    - data/_aSyn/tris_MD/features_0.25us/topology.json
+    - data/_aSyn/control_MD/features_0.25us/features.npz
+    - data/_aSyn/control_MD/features_0.25us/topology.json
+    - data/_aSyn/aSyn_PF_Tris_only.npz
+    - data/_aSyn/aSyn_PF_Tris_only.json
+    - data/_aSyn/aSyn_PF_Tris_only.csv
+    - data/_aSyn/aSyn_PF_Extracellular.npz
+    - data/_aSyn/aSyn_PF_Extracellular.json
+    - data/_aSyn/aSyn_PF_Extracellular.csv
+    - data/_aSyn/aSyn_PF_Intracellular.npz
+    - data/_aSyn/aSyn_PF_Intracellular.json
+    - data/_aSyn/aSyn_PF_Intracellular.csv
+    - data/_aSyn/aSyn_PF_Lysosomal.npz
+    - data/_aSyn/aSyn_PF_Lysosomal.json
+    - data/_aSyn/aSyn_PF_Lysosomal.csv
+    - data/_aSyn/aSyn_PF_sigma.csv
+    - data/_aSyn/aSyn_PF.csv
+    - data/_aSyn/aSyn_k_obs.csv
+    - data/_aSyn/aSyn_k_obs_SD.csv
+    - data/_aSyn/kint_bradykinin_correction.json
+    - data/_aSyn/ac2c03183_si_002.xlsx
+    - fitting/_datasplits/Tris_only/seqclu3_strat_segment_noNtip
+    - fitting/_datasplits/Extracellular/seqclu3_strat_segment_noNtip
+    - fitting/_datasplits/Intracellular/seqclu3_strat_segment_noNtip
+    - fitting/_datasplits/Lysosomal/seqclu3_strat_segment_noNtip
+    - analysis/_ensemble_neff_20261113/neff_table.csv
+  golden:
+    version: 1
+    gdrive_id: null
+    sha256: 184faa4d96a8d84b4a8659d943c4a760ec9bb0714370bf33d4cb9502669b15b3
+    description: 'Regression references for the 7 offset71 campaigns (run 2026-12-08): scale_campaign_manifest.json,
+      selection candidates.csv/picks.csv and the extracted selected frame weights per rule, and the stage-1 fixed_bv_params.json/calibration.csv;
+      plus the smoke-reference run shaw / Tris_only / split000 / maxent1.0 (results.hdf5 and config.json). Left
+      out: the 144 results.hdf5/config.json per campaign (about 17 GB), the _w_*.npy weight intermediates, png figures,
+      logs and campaign.log. The manifests record absolute stage1_dir and features-dir paths of the original machine;
+      they are references only and no script reads them.'
+    paths:
+    - fitting/_resPF_offset71_seqclu3_shaw_SigmaMSE_2000_20261208/scale_campaign_manifest.json
+    - fitting/_resPF_offset71_seqclu3_shaw_SigmaMSE_2000_20261208/_selection/candidates.csv
+    - fitting/_resPF_offset71_seqclu3_shaw_SigmaMSE_2000_20261208/_selection/picks.csv
+    - fitting/_resPF_offset71_seqclu3_shaw_SigmaMSE_2000_20261208/_selection/_extracted/ruleD_gci
+    - fitting/_resPF_offset71_seqclu3_shaw_SigmaMSE_2000_20261208/_selection/_extracted/ruleD_gci_ens
+    - fitting/_resPF_offset71_seqclu3_shaw_SigmaMSE_2000_20261208/_selection/_extracted/val_mse_min
+    - fitting/_resPF_offset71_seqclu3_shaw_SigmaMSE_2000_20261208/_selection/_extracted/val_sigma_mse_min
+    - fitting/_resPF_offset71_seqclu3_shaw_SigmaMSE_2000_20261208_stage1/fixed_bv_params.json
+    - fitting/_resPF_offset71_seqclu3_shaw_SigmaMSE_2000_20261208_stage1/calibration.csv
+    - fitting/_resPF_offset71_seqclu3_tris1.0us_SigmaMSE_2000_20261208/scale_campaign_manifest.json
+    - fitting/_resPF_offset71_seqclu3_tris1.0us_SigmaMSE_2000_20261208/_selection/candidates.csv
+    - fitting/_resPF_offset71_seqclu3_tris1.0us_SigmaMSE_2000_20261208/_selection/picks.csv
+    - fitting/_resPF_offset71_seqclu3_tris1.0us_SigmaMSE_2000_20261208/_selection/_extracted/ruleD_gci
+    - fitting/_resPF_offset71_seqclu3_tris1.0us_SigmaMSE_2000_20261208/_selection/_extracted/ruleD_gci_ens
+    - fitting/_resPF_offset71_seqclu3_tris1.0us_SigmaMSE_2000_20261208/_selection/_extracted/val_mse_min
+    - fitting/_resPF_offset71_seqclu3_tris1.0us_SigmaMSE_2000_20261208/_selection/_extracted/val_sigma_mse_min
+    - fitting/_resPF_offset71_seqclu3_tris1.0us_SigmaMSE_2000_20261208_stage1/fixed_bv_params.json
+    - fitting/_resPF_offset71_seqclu3_tris1.0us_SigmaMSE_2000_20261208_stage1/calibration.csv
+    - fitting/_resPF_offset71_seqclu3_control1.0us_SigmaMSE_2000_20261208/scale_campaign_manifest.json
+    - fitting/_resPF_offset71_seqclu3_control1.0us_SigmaMSE_2000_20261208/_selection/candidates.csv
+    - fitting/_resPF_offset71_seqclu3_control1.0us_SigmaMSE_2000_20261208/_selection/picks.csv
+    - fitting/_resPF_offset71_seqclu3_control1.0us_SigmaMSE_2000_20261208/_selection/_extracted/ruleD_gci
+    - fitting/_resPF_offset71_seqclu3_control1.0us_SigmaMSE_2000_20261208/_selection/_extracted/ruleD_gci_ens
+    - fitting/_resPF_offset71_seqclu3_control1.0us_SigmaMSE_2000_20261208/_selection/_extracted/val_mse_min
+    - fitting/_resPF_offset71_seqclu3_control1.0us_SigmaMSE_2000_20261208/_selection/_extracted/val_sigma_mse_min
+    - fitting/_resPF_offset71_seqclu3_control1.0us_SigmaMSE_2000_20261208_stage1/fixed_bv_params.json
+    - fitting/_resPF_offset71_seqclu3_control1.0us_SigmaMSE_2000_20261208_stage1/calibration.csv
+    - fitting/_resPF_offset71_seqclu3_tris0.5us_SigmaMSE_2000_20261208/scale_campaign_manifest.json
+    - fitting/_resPF_offset71_seqclu3_tris0.5us_SigmaMSE_2000_20261208/_selection/candidates.csv
+    - fitting/_resPF_offset71_seqclu3_tris0.5us_SigmaMSE_2000_20261208/_selection/picks.csv
+    - fitting/_resPF_offset71_seqclu3_tris0.5us_SigmaMSE_2000_20261208/_selection/_extracted/ruleD_gci
+    - fitting/_resPF_offset71_seqclu3_tris0.5us_SigmaMSE_2000_20261208/_selection/_extracted/ruleD_gci_ens
+    - fitting/_resPF_offset71_seqclu3_tris0.5us_SigmaMSE_2000_20261208/_selection/_extracted/val_mse_min
+    - fitting/_resPF_offset71_seqclu3_tris0.5us_SigmaMSE_2000_20261208/_selection/_extracted/val_sigma_mse_min
+    - fitting/_resPF_offset71_seqclu3_tris0.5us_SigmaMSE_2000_20261208_stage1/fixed_bv_params.json
+    - fitting/_resPF_offset71_seqclu3_tris0.5us_SigmaMSE_2000_20261208_stage1/calibration.csv
+    - fitting/_resPF_offset71_seqclu3_control0.5us_SigmaMSE_2000_20261208/scale_campaign_manifest.json
+    - fitting/_resPF_offset71_seqclu3_control0.5us_SigmaMSE_2000_20261208/_selection/candidates.csv
+    - fitting/_resPF_offset71_seqclu3_control0.5us_SigmaMSE_2000_20261208/_selection/picks.csv
+    - fitting/_resPF_offset71_seqclu3_control0.5us_SigmaMSE_2000_20261208/_selection/_extracted/ruleD_gci
+    - fitting/_resPF_offset71_seqclu3_control0.5us_SigmaMSE_2000_20261208/_selection/_extracted/ruleD_gci_ens
+    - fitting/_resPF_offset71_seqclu3_control0.5us_SigmaMSE_2000_20261208/_selection/_extracted/val_mse_min
+    - fitting/_resPF_offset71_seqclu3_control0.5us_SigmaMSE_2000_20261208/_selection/_extracted/val_sigma_mse_min
+    - fitting/_resPF_offset71_seqclu3_control0.5us_SigmaMSE_2000_20261208_stage1/fixed_bv_params.json
+    - fitting/_resPF_offset71_seqclu3_control0.5us_SigmaMSE_2000_20261208_stage1/calibration.csv
+    - fitting/_resPF_offset71_seqclu3_tris0.25us_SigmaMSE_2000_20261208/scale_campaign_manifest.json
+    - fitting/_resPF_offset71_seqclu3_tris0.25us_SigmaMSE_2000_20261208/_selection/candidates.csv
+    - fitting/_resPF_offset71_seqclu3_tris0.25us_SigmaMSE_2000_20261208/_selection/picks.csv
+    - fitting/_resPF_offset71_seqclu3_tris0.25us_SigmaMSE_2000_20261208/_selection/_extracted/ruleD_gci
+    - fitting/_resPF_offset71_seqclu3_tris0.25us_SigmaMSE_2000_20261208/_selection/_extracted/ruleD_gci_ens
+    - fitting/_resPF_offset71_seqclu3_tris0.25us_SigmaMSE_2000_20261208/_selection/_extracted/val_mse_min
+    - fitting/_resPF_offset71_seqclu3_tris0.25us_SigmaMSE_2000_20261208/_selection/_extracted/val_sigma_mse_min
+    - fitting/_resPF_offset71_seqclu3_tris0.25us_SigmaMSE_2000_20261208_stage1/fixed_bv_params.json
+    - fitting/_resPF_offset71_seqclu3_tris0.25us_SigmaMSE_2000_20261208_stage1/calibration.csv
+    - fitting/_resPF_offset71_seqclu3_control0.25us_SigmaMSE_2000_20261208/scale_campaign_manifest.json
+    - fitting/_resPF_offset71_seqclu3_control0.25us_SigmaMSE_2000_20261208/_selection/candidates.csv
+    - fitting/_resPF_offset71_seqclu3_control0.25us_SigmaMSE_2000_20261208/_selection/picks.csv
+    - fitting/_resPF_offset71_seqclu3_control0.25us_SigmaMSE_2000_20261208/_selection/_extracted/ruleD_gci
+    - fitting/_resPF_offset71_seqclu3_control0.25us_SigmaMSE_2000_20261208/_selection/_extracted/ruleD_gci_ens
+    - fitting/_resPF_offset71_seqclu3_control0.25us_SigmaMSE_2000_20261208/_selection/_extracted/val_mse_min
+    - fitting/_resPF_offset71_seqclu3_control0.25us_SigmaMSE_2000_20261208/_selection/_extracted/val_sigma_mse_min
+    - fitting/_resPF_offset71_seqclu3_control0.25us_SigmaMSE_2000_20261208_stage1/fixed_bv_params.json
+    - fitting/_resPF_offset71_seqclu3_control0.25us_SigmaMSE_2000_20261208_stage1/calibration.csv
+    - fitting/_resPF_offset71_seqclu3_shaw_SigmaMSE_2000_20261208/seqclu3_strat_segment_noNtip/Tris_only_SigmaMSE_seqclu3_strat_segment_noNtip_split000_maxent1.0_bvreg0.0_bvregfnL1_results.hdf5
+    - fitting/_resPF_offset71_seqclu3_shaw_SigmaMSE_2000_20261208/seqclu3_strat_segment_noNtip/Tris_only_SigmaMSE_seqclu3_strat_segment_noNtip_split000_maxent1.0_bvreg0.0_bvregfnL1_config.json

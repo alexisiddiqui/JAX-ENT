@@ -1,0 +1,116 @@
+example: 1_IsoValidation_OMass
+description: 'TeaA synthetic population recovery (thesis chapter: TeaA). Bundles are unpacked into the example directory
+  of a repository checkout.'
+bundles:
+  inputs:
+    version: 1
+    gdrive_id: null
+    sha256: c0347c2783e9d92d577e2fdb095102c35635fb6eaaad6a6b0ec304c81adcd7d8
+    description: 'Everything the round-1/round-2 recipe campaigns (residue and pepsin layouts) and their selection
+      read: candidate-ensemble features, synthetic targets with all noise realisations, the seqclu3 pairs splits,
+      cluster assignments and the reference structure.'
+    upstream: 'Built from the raw Bradshaw trajectories (iso_validation_data.tar.gz via unpack_iso_validation_data.py):
+      data/extract_OpenClosed_clusters.py -> data/_clustering_results; featurise_ISO_TRI_BI.py --kint-provider jaxent
+      -> fit_features; data/generate_iso_targets.py -> target_frame_uptake; splitdata_ISO.py --n-clusters 3 --strata
+      pairs -> datasplits_seqclu3_pairs (exact splitdata argv not recorded).'
+    paths:
+    - fitting/jaxENT/_self_consistent_iso/fit_features
+    - fitting/jaxENT/_self_consistent_iso/target_frame_uptake
+    - fitting/jaxENT/_self_consistent_iso/datasplits_seqclu3_pairs
+    - fitting/jaxENT/_self_consistent_iso/datasplits_seqclu3_pairs_pepsin_groups
+    - data/_clustering_results/cluster_assignments_ISO_BI.csv
+    - data/_clustering_results/cluster_assignments_ISO_TRI.csv
+    - data/_Bradshaw/Reproducibility_pack_v2/data/trajectories/TeaA_ref_closed_state.pdb
+  golden:
+    version: 1
+    gdrive_id: null
+    sha256: ea5a038fa01e4f8de2129c17f80caec30dc72015aa8b6ad70361d2924428cec2
+    description: 'Reference outputs for regression: manifests and selection tables of the four campaigns (round
+      1 and round 2, residue and pepsin), the round-1 runs pooled into the round-2 priors (so round 2 can be prepared
+      without rerunning round 1), and the round-2 smoke-test runs (iso_bi, sigma 0.01, seed 0, split 0, S index
+      18).'
+    paths:
+    - fitting/jaxENT/_self_consistent_iso/recipe_seqclu3_pairs_20261202/manifest.json
+    - fitting/jaxENT/_self_consistent_iso/recipe_seqclu3_pairs_20261202/_selection
+    - fitting/jaxENT/_self_consistent_iso/recipe_seqclu3_pairs_pepsin_20261203/manifest.json
+    - fitting/jaxENT/_self_consistent_iso/recipe_seqclu3_pairs_pepsin_20261203/_selection
+    - fitting/jaxENT/_self_consistent_iso/recipe_seqclu3_pairs_round2_20261205/manifest.json
+    - fitting/jaxENT/_self_consistent_iso/recipe_seqclu3_pairs_round2_20261205/_selection
+    - fitting/jaxENT/_self_consistent_iso/recipe_seqclu3_pairs_round2_20261205/priors
+    - fitting/jaxENT/_self_consistent_iso/recipe_seqclu3_pairs_pepsin_round2_20261205/manifest.json
+    - fitting/jaxENT/_self_consistent_iso/recipe_seqclu3_pairs_pepsin_round2_20261205/_selection
+    - fitting/jaxENT/_self_consistent_iso/recipe_seqclu3_pairs_pepsin_round2_20261205/priors
+    - fitting/jaxENT/_self_consistent_iso/recipe_seqclu3_pairs_20261202/runs/iso_bi/residue_noise0.01_seed0/split000/ISO_BI_sigMSE_s0.01_seed0_sequence_cluster_stratified_split000_S18_0.5623
+    - fitting/jaxENT/_self_consistent_iso/recipe_seqclu3_pairs_20261202/runs/iso_bi/residue_noise0.01_seed0/split001/ISO_BI_sigMSE_s0.01_seed0_sequence_cluster_stratified_split001_S19_0.7499
+    - fitting/jaxENT/_self_consistent_iso/recipe_seqclu3_pairs_20261202/runs/iso_bi/residue_noise0.01_seed0/split002/ISO_BI_sigMSE_s0.01_seed0_sequence_cluster_stratified_split002_S20_1
+    - fitting/jaxENT/_self_consistent_iso/recipe_seqclu3_pairs_20261202/runs/iso_bi/residue_noise0.01_seed1/split000/ISO_BI_sigMSE_s0.01_seed1_sequence_cluster_stratified_split000_S18_0.5623
+    - fitting/jaxENT/_self_consistent_iso/recipe_seqclu3_pairs_20261202/runs/iso_bi/residue_noise0.01_seed1/split001/ISO_BI_sigMSE_s0.01_seed1_sequence_cluster_stratified_split001_S20_1
+    - fitting/jaxENT/_self_consistent_iso/recipe_seqclu3_pairs_20261202/runs/iso_bi/residue_noise0.01_seed1/split002/ISO_BI_sigMSE_s0.01_seed1_sequence_cluster_stratified_split002_S19_0.7499
+    - fitting/jaxENT/_self_consistent_iso/recipe_seqclu3_pairs_20261202/runs/iso_bi/residue_noise0.01_seed2/split000/ISO_BI_sigMSE_s0.01_seed2_sequence_cluster_stratified_split000_S19_0.7499
+    - fitting/jaxENT/_self_consistent_iso/recipe_seqclu3_pairs_20261202/runs/iso_bi/residue_noise0.01_seed2/split001/ISO_BI_sigMSE_s0.01_seed2_sequence_cluster_stratified_split001_S19_0.7499
+    - fitting/jaxENT/_self_consistent_iso/recipe_seqclu3_pairs_20261202/runs/iso_bi/residue_noise0.01_seed2/split002/ISO_BI_sigMSE_s0.01_seed2_sequence_cluster_stratified_split002_S19_0.7499
+    - fitting/jaxENT/_self_consistent_iso/recipe_seqclu3_pairs_20261202/runs/iso_bi/residue_noise0.02_seed0/split000/ISO_BI_sigMSE_s0.02_seed0_sequence_cluster_stratified_split000_S23_2.371
+    - fitting/jaxENT/_self_consistent_iso/recipe_seqclu3_pairs_20261202/runs/iso_bi/residue_noise0.02_seed0/split001/ISO_BI_sigMSE_s0.02_seed0_sequence_cluster_stratified_split001_S21_1.334
+    - fitting/jaxENT/_self_consistent_iso/recipe_seqclu3_pairs_20261202/runs/iso_bi/residue_noise0.02_seed0/split002/ISO_BI_sigMSE_s0.02_seed0_sequence_cluster_stratified_split002_S23_2.371
+    - fitting/jaxENT/_self_consistent_iso/recipe_seqclu3_pairs_20261202/runs/iso_bi/residue_noise0.02_seed1/split000/ISO_BI_sigMSE_s0.02_seed1_sequence_cluster_stratified_split000_S21_1.334
+    - fitting/jaxENT/_self_consistent_iso/recipe_seqclu3_pairs_20261202/runs/iso_bi/residue_noise0.02_seed1/split001/ISO_BI_sigMSE_s0.02_seed1_sequence_cluster_stratified_split001_S21_1.334
+    - fitting/jaxENT/_self_consistent_iso/recipe_seqclu3_pairs_20261202/runs/iso_bi/residue_noise0.02_seed1/split002/ISO_BI_sigMSE_s0.02_seed1_sequence_cluster_stratified_split002_S23_2.371
+    - fitting/jaxENT/_self_consistent_iso/recipe_seqclu3_pairs_20261202/runs/iso_bi/residue_noise0.02_seed2/split000/ISO_BI_sigMSE_s0.02_seed2_sequence_cluster_stratified_split000_S31_23.71
+    - fitting/jaxENT/_self_consistent_iso/recipe_seqclu3_pairs_20261202/runs/iso_bi/residue_noise0.02_seed2/split001/ISO_BI_sigMSE_s0.02_seed2_sequence_cluster_stratified_split001_S21_1.334
+    - fitting/jaxENT/_self_consistent_iso/recipe_seqclu3_pairs_20261202/runs/iso_bi/residue_noise0.02_seed2/split002/ISO_BI_sigMSE_s0.02_seed2_sequence_cluster_stratified_split002_S21_1.334
+    - fitting/jaxENT/_self_consistent_iso/recipe_seqclu3_pairs_20261202/runs/iso_tri/residue_noise0.01_seed0/split000/ISO_TRI_sigMSE_s0.01_seed0_sequence_cluster_stratified_split000_S25_4.217
+    - fitting/jaxENT/_self_consistent_iso/recipe_seqclu3_pairs_20261202/runs/iso_tri/residue_noise0.01_seed0/split001/ISO_TRI_sigMSE_s0.01_seed0_sequence_cluster_stratified_split001_S27_7.499
+    - fitting/jaxENT/_self_consistent_iso/recipe_seqclu3_pairs_20261202/runs/iso_tri/residue_noise0.01_seed0/split002/ISO_TRI_sigMSE_s0.01_seed0_sequence_cluster_stratified_split002_S24_3.162
+    - fitting/jaxENT/_self_consistent_iso/recipe_seqclu3_pairs_20261202/runs/iso_tri/residue_noise0.01_seed1/split000/ISO_TRI_sigMSE_s0.01_seed1_sequence_cluster_stratified_split000_S24_3.162
+    - fitting/jaxENT/_self_consistent_iso/recipe_seqclu3_pairs_20261202/runs/iso_tri/residue_noise0.01_seed1/split001/ISO_TRI_sigMSE_s0.01_seed1_sequence_cluster_stratified_split001_S23_2.371
+    - fitting/jaxENT/_self_consistent_iso/recipe_seqclu3_pairs_20261202/runs/iso_tri/residue_noise0.01_seed1/split002/ISO_TRI_sigMSE_s0.01_seed1_sequence_cluster_stratified_split002_S25_4.217
+    - fitting/jaxENT/_self_consistent_iso/recipe_seqclu3_pairs_20261202/runs/iso_tri/residue_noise0.01_seed2/split000/ISO_TRI_sigMSE_s0.01_seed2_sequence_cluster_stratified_split000_S25_4.217
+    - fitting/jaxENT/_self_consistent_iso/recipe_seqclu3_pairs_20261202/runs/iso_tri/residue_noise0.01_seed2/split001/ISO_TRI_sigMSE_s0.01_seed2_sequence_cluster_stratified_split001_S25_4.217
+    - fitting/jaxENT/_self_consistent_iso/recipe_seqclu3_pairs_20261202/runs/iso_tri/residue_noise0.01_seed2/split002/ISO_TRI_sigMSE_s0.01_seed2_sequence_cluster_stratified_split002_S25_4.217
+    - fitting/jaxENT/_self_consistent_iso/recipe_seqclu3_pairs_20261202/runs/iso_tri/residue_noise0.02_seed0/split000/ISO_TRI_sigMSE_s0.02_seed0_sequence_cluster_stratified_split000_S27_7.499
+    - fitting/jaxENT/_self_consistent_iso/recipe_seqclu3_pairs_20261202/runs/iso_tri/residue_noise0.02_seed0/split001/ISO_TRI_sigMSE_s0.02_seed0_sequence_cluster_stratified_split001_S26_5.623
+    - fitting/jaxENT/_self_consistent_iso/recipe_seqclu3_pairs_20261202/runs/iso_tri/residue_noise0.02_seed0/split002/ISO_TRI_sigMSE_s0.02_seed0_sequence_cluster_stratified_split002_S27_7.499
+    - fitting/jaxENT/_self_consistent_iso/recipe_seqclu3_pairs_20261202/runs/iso_tri/residue_noise0.02_seed1/split000/ISO_TRI_sigMSE_s0.02_seed1_sequence_cluster_stratified_split000_S26_5.623
+    - fitting/jaxENT/_self_consistent_iso/recipe_seqclu3_pairs_20261202/runs/iso_tri/residue_noise0.02_seed1/split001/ISO_TRI_sigMSE_s0.02_seed1_sequence_cluster_stratified_split001_S26_5.623
+    - fitting/jaxENT/_self_consistent_iso/recipe_seqclu3_pairs_20261202/runs/iso_tri/residue_noise0.02_seed1/split002/ISO_TRI_sigMSE_s0.02_seed1_sequence_cluster_stratified_split002_S28_10
+    - fitting/jaxENT/_self_consistent_iso/recipe_seqclu3_pairs_20261202/runs/iso_tri/residue_noise0.02_seed2/split000/ISO_TRI_sigMSE_s0.02_seed2_sequence_cluster_stratified_split000_S27_7.499
+    - fitting/jaxENT/_self_consistent_iso/recipe_seqclu3_pairs_20261202/runs/iso_tri/residue_noise0.02_seed2/split001/ISO_TRI_sigMSE_s0.02_seed2_sequence_cluster_stratified_split001_S25_4.217
+    - fitting/jaxENT/_self_consistent_iso/recipe_seqclu3_pairs_20261202/runs/iso_tri/residue_noise0.02_seed2/split002/ISO_TRI_sigMSE_s0.02_seed2_sequence_cluster_stratified_split002_S26_5.623
+    - fitting/jaxENT/_self_consistent_iso/recipe_seqclu3_pairs_pepsin_20261203/runs/iso_bi/pepsin_noise0.01_seed0/split000/ISO_BI_sigMSE_s0.01_seed0_sequence_cluster_stratified_split000_S24_3.162
+    - fitting/jaxENT/_self_consistent_iso/recipe_seqclu3_pairs_pepsin_20261203/runs/iso_bi/pepsin_noise0.01_seed0/split001/ISO_BI_sigMSE_s0.01_seed0_sequence_cluster_stratified_split001_S23_2.371
+    - fitting/jaxENT/_self_consistent_iso/recipe_seqclu3_pairs_pepsin_20261203/runs/iso_bi/pepsin_noise0.01_seed0/split002/ISO_BI_sigMSE_s0.01_seed0_sequence_cluster_stratified_split002_S23_2.371
+    - fitting/jaxENT/_self_consistent_iso/recipe_seqclu3_pairs_pepsin_20261203/runs/iso_bi/pepsin_noise0.01_seed1/split000/ISO_BI_sigMSE_s0.01_seed1_sequence_cluster_stratified_split000_S22_1.778
+    - fitting/jaxENT/_self_consistent_iso/recipe_seqclu3_pairs_pepsin_20261203/runs/iso_bi/pepsin_noise0.01_seed1/split001/ISO_BI_sigMSE_s0.01_seed1_sequence_cluster_stratified_split001_S29_13.34
+    - fitting/jaxENT/_self_consistent_iso/recipe_seqclu3_pairs_pepsin_20261203/runs/iso_bi/pepsin_noise0.01_seed1/split002/ISO_BI_sigMSE_s0.01_seed1_sequence_cluster_stratified_split002_S21_1.334
+    - fitting/jaxENT/_self_consistent_iso/recipe_seqclu3_pairs_pepsin_20261203/runs/iso_bi/pepsin_noise0.01_seed2/split000/ISO_BI_sigMSE_s0.01_seed2_sequence_cluster_stratified_split000_S21_1.334
+    - fitting/jaxENT/_self_consistent_iso/recipe_seqclu3_pairs_pepsin_20261203/runs/iso_bi/pepsin_noise0.01_seed2/split001/ISO_BI_sigMSE_s0.01_seed2_sequence_cluster_stratified_split001_S27_7.499
+    - fitting/jaxENT/_self_consistent_iso/recipe_seqclu3_pairs_pepsin_20261203/runs/iso_bi/pepsin_noise0.01_seed2/split002/ISO_BI_sigMSE_s0.01_seed2_sequence_cluster_stratified_split002_S23_2.371
+    - fitting/jaxENT/_self_consistent_iso/recipe_seqclu3_pairs_pepsin_20261203/runs/iso_bi/pepsin_noise0.02_seed0/split000/ISO_BI_sigMSE_s0.02_seed0_sequence_cluster_stratified_split000_S23_2.371
+    - fitting/jaxENT/_self_consistent_iso/recipe_seqclu3_pairs_pepsin_20261203/runs/iso_bi/pepsin_noise0.02_seed0/split001/ISO_BI_sigMSE_s0.02_seed0_sequence_cluster_stratified_split001_S27_7.499
+    - fitting/jaxENT/_self_consistent_iso/recipe_seqclu3_pairs_pepsin_20261203/runs/iso_bi/pepsin_noise0.02_seed0/split002/ISO_BI_sigMSE_s0.02_seed0_sequence_cluster_stratified_split002_S25_4.217
+    - fitting/jaxENT/_self_consistent_iso/recipe_seqclu3_pairs_pepsin_20261203/runs/iso_bi/pepsin_noise0.02_seed1/split000/ISO_BI_sigMSE_s0.02_seed1_sequence_cluster_stratified_split000_S29_13.34
+    - fitting/jaxENT/_self_consistent_iso/recipe_seqclu3_pairs_pepsin_20261203/runs/iso_bi/pepsin_noise0.02_seed1/split001/ISO_BI_sigMSE_s0.02_seed1_sequence_cluster_stratified_split001_S29_13.34
+    - fitting/jaxENT/_self_consistent_iso/recipe_seqclu3_pairs_pepsin_20261203/runs/iso_bi/pepsin_noise0.02_seed1/split002/ISO_BI_sigMSE_s0.02_seed1_sequence_cluster_stratified_split002_S26_5.623
+    - fitting/jaxENT/_self_consistent_iso/recipe_seqclu3_pairs_pepsin_20261203/runs/iso_bi/pepsin_noise0.02_seed2/split000/ISO_BI_sigMSE_s0.02_seed2_sequence_cluster_stratified_split000_S22_1.778
+    - fitting/jaxENT/_self_consistent_iso/recipe_seqclu3_pairs_pepsin_20261203/runs/iso_bi/pepsin_noise0.02_seed2/split001/ISO_BI_sigMSE_s0.02_seed2_sequence_cluster_stratified_split001_S29_13.34
+    - fitting/jaxENT/_self_consistent_iso/recipe_seqclu3_pairs_pepsin_20261203/runs/iso_bi/pepsin_noise0.02_seed2/split002/ISO_BI_sigMSE_s0.02_seed2_sequence_cluster_stratified_split002_S21_1.334
+    - fitting/jaxENT/_self_consistent_iso/recipe_seqclu3_pairs_pepsin_20261203/runs/iso_tri/pepsin_noise0.01_seed0/split000/ISO_TRI_sigMSE_s0.01_seed0_sequence_cluster_stratified_split000_S29_13.34
+    - fitting/jaxENT/_self_consistent_iso/recipe_seqclu3_pairs_pepsin_20261203/runs/iso_tri/pepsin_noise0.01_seed0/split001/ISO_TRI_sigMSE_s0.01_seed0_sequence_cluster_stratified_split001_S23_2.371
+    - fitting/jaxENT/_self_consistent_iso/recipe_seqclu3_pairs_pepsin_20261203/runs/iso_tri/pepsin_noise0.01_seed0/split002/ISO_TRI_sigMSE_s0.01_seed0_sequence_cluster_stratified_split002_S29_13.34
+    - fitting/jaxENT/_self_consistent_iso/recipe_seqclu3_pairs_pepsin_20261203/runs/iso_tri/pepsin_noise0.01_seed1/split000/ISO_TRI_sigMSE_s0.01_seed1_sequence_cluster_stratified_split000_S28_10
+    - fitting/jaxENT/_self_consistent_iso/recipe_seqclu3_pairs_pepsin_20261203/runs/iso_tri/pepsin_noise0.01_seed1/split001/ISO_TRI_sigMSE_s0.01_seed1_sequence_cluster_stratified_split001_S29_13.34
+    - fitting/jaxENT/_self_consistent_iso/recipe_seqclu3_pairs_pepsin_20261203/runs/iso_tri/pepsin_noise0.01_seed1/split002/ISO_TRI_sigMSE_s0.01_seed1_sequence_cluster_stratified_split002_S27_7.499
+    - fitting/jaxENT/_self_consistent_iso/recipe_seqclu3_pairs_pepsin_20261203/runs/iso_tri/pepsin_noise0.01_seed2/split000/ISO_TRI_sigMSE_s0.01_seed2_sequence_cluster_stratified_split000_S27_7.499
+    - fitting/jaxENT/_self_consistent_iso/recipe_seqclu3_pairs_pepsin_20261203/runs/iso_tri/pepsin_noise0.01_seed2/split001/ISO_TRI_sigMSE_s0.01_seed2_sequence_cluster_stratified_split001_S28_10
+    - fitting/jaxENT/_self_consistent_iso/recipe_seqclu3_pairs_pepsin_20261203/runs/iso_tri/pepsin_noise0.01_seed2/split002/ISO_TRI_sigMSE_s0.01_seed2_sequence_cluster_stratified_split002_S25_4.217
+    - fitting/jaxENT/_self_consistent_iso/recipe_seqclu3_pairs_pepsin_20261203/runs/iso_tri/pepsin_noise0.02_seed0/split000/ISO_TRI_sigMSE_s0.02_seed0_sequence_cluster_stratified_split000_S29_13.34
+    - fitting/jaxENT/_self_consistent_iso/recipe_seqclu3_pairs_pepsin_20261203/runs/iso_tri/pepsin_noise0.02_seed0/split001/ISO_TRI_sigMSE_s0.02_seed0_sequence_cluster_stratified_split001_S25_4.217
+    - fitting/jaxENT/_self_consistent_iso/recipe_seqclu3_pairs_pepsin_20261203/runs/iso_tri/pepsin_noise0.02_seed0/split002/ISO_TRI_sigMSE_s0.02_seed0_sequence_cluster_stratified_split002_S27_7.499
+    - fitting/jaxENT/_self_consistent_iso/recipe_seqclu3_pairs_pepsin_20261203/runs/iso_tri/pepsin_noise0.02_seed1/split000/ISO_TRI_sigMSE_s0.02_seed1_sequence_cluster_stratified_split000_S29_13.34
+    - fitting/jaxENT/_self_consistent_iso/recipe_seqclu3_pairs_pepsin_20261203/runs/iso_tri/pepsin_noise0.02_seed1/split001/ISO_TRI_sigMSE_s0.02_seed1_sequence_cluster_stratified_split001_S29_13.34
+    - fitting/jaxENT/_self_consistent_iso/recipe_seqclu3_pairs_pepsin_20261203/runs/iso_tri/pepsin_noise0.02_seed1/split002/ISO_TRI_sigMSE_s0.02_seed1_sequence_cluster_stratified_split002_S29_13.34
+    - fitting/jaxENT/_self_consistent_iso/recipe_seqclu3_pairs_pepsin_20261203/runs/iso_tri/pepsin_noise0.02_seed2/split000/ISO_TRI_sigMSE_s0.02_seed2_sequence_cluster_stratified_split000_S28_10
+    - fitting/jaxENT/_self_consistent_iso/recipe_seqclu3_pairs_pepsin_20261203/runs/iso_tri/pepsin_noise0.02_seed2/split001/ISO_TRI_sigMSE_s0.02_seed2_sequence_cluster_stratified_split001_S30_17.78
+    - fitting/jaxENT/_self_consistent_iso/recipe_seqclu3_pairs_pepsin_20261203/runs/iso_tri/pepsin_noise0.02_seed2/split002/ISO_TRI_sigMSE_s0.02_seed2_sequence_cluster_stratified_split002_S29_13.34
+    - fitting/jaxENT/_self_consistent_iso/recipe_seqclu3_pairs_pepsin_round2_20261205/runs/iso_bi/pepsin_noise0.01_seed0/split000/ISO_BI_sigMSE_s0.01_seed0_sequence_cluster_stratified_split000_S18_0.5623
+    - fitting/jaxENT/_self_consistent_iso/recipe_seqclu3_pairs_round2_20261205/runs/iso_bi/residue_noise0.01_seed0/split000/ISO_BI_sigMSE_s0.01_seed0_sequence_cluster_stratified_split000_S18_0.5623
