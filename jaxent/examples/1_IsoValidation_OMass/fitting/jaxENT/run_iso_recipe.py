@@ -52,6 +52,7 @@ from __future__ import annotations
 import argparse
 import concurrent.futures
 import contextlib
+import dataclasses
 from dataclasses import asdict, dataclass
 from datetime import datetime, timezone
 import hashlib
@@ -337,7 +338,13 @@ def reference_residue_names():
     pdbs = [p for p in json.loads((TARGET / "manifest.json").read_text())["source"]["input_hashes"] if p.endswith(".pdb")]
     if len(pdbs) != 1:
         raise ValueError(f"expected one reference PDB in the target manifest, got {pdbs}")
-    return {int(r.resid): str(r.resname) for r in mda.Universe(pdbs[0]).select_atoms("protein").residues}
+    pdb = Path(pdbs[0])
+    if not pdb.exists():   # manifest paths are absolute to the tree that built the target: re-root them here
+        parts = pdb.parts
+        if EXAMPLE.name not in parts:
+            raise FileNotFoundError(pdb)
+        pdb = EXAMPLE.joinpath(*parts[len(parts) - parts[::-1].index(EXAMPLE.name):])
+    return {int(r.resid): str(r.resname) for r in mda.Universe(str(pdb)).select_atoms("protein").residues}
 
 
 def configured_model():
@@ -393,12 +400,24 @@ def run_fit(spec):
     print(f"Completed {spec.run_id} in {time.time() - t0:.0f}s", flush=True)
 
 
+def _relocatable(spec):
+    """spec with output_dir and prior_path made relative to the campaign dir, so a campaign moved to another tree
+    (e.g. unpacked from a bundle) still recognises its completed runs."""
+    out = Path(spec.output_dir)
+    prior = spec.prior_path
+    if prior and Path(prior).is_relative_to(out):
+        prior = str(Path(prior).relative_to(out))
+    elif prior and Path(prior).parent.name == "priors" and Path(prior).parent.parent.name == out.name:
+        prior = str(Path("priors") / Path(prior).name)   # absolute path of the same campaign in another tree
+    return dataclasses.replace(spec, output_dir="", prior_path=prior)
+
+
 def completed(spec):
     if not spec.history_path.exists() or not spec.config_path.exists():
         return False
     try:
         stored = json.loads(spec.config_path.read_text()).get("iso_recipe", {}).get("spec")
-        return stored is not None and RunSpec(**stored) == spec
+        return stored is not None and _relocatable(RunSpec(**stored)) == _relocatable(spec)
     except (OSError, ValueError, TypeError):
         return False
 
