@@ -1,3 +1,5 @@
+> Reproduce the offset71 campaigns from the data bundles: see [REPRODUCE.md](REPRODUCE.md) and `e2e.sh`.
+
 # Example 4 — aSyn condition-wise BV analysis
 
 Data from:

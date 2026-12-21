@@ -1,3 +1,5 @@
+> To reproduce the TeaA recipe campaigns end to end, see [REPRODUCE.md](REPRODUCE.md) and `e2e.sh`.
+
 # Example 1: IsoValidation with Open-Mass (TeaA Membrane Transporter)
 
 ## Overview

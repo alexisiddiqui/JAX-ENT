@@ -1,0 +1,209 @@
+#!/usr/bin/env bash
+# End-to-end reproduction of the alpha-synuclein "offset71" campaigns from the data bundles (see REPRODUCE.md).
+#
+#   OUT=/abs/path/outside/repo PY=/path/to/venv/bin/python bash e2e.sh smoke|stage1|campaign|select|figures|all
+#
+#   PY            python used for everything, always called with -I (default: python)
+#   OUT           required, absolute output root, must be outside the repository checkout
+#   JOBS          parallel stage-2 jobs per campaign (default 10; campaign script: --jobs 10)
+#   ENSEMBLES     space-separated subset of: shaw tris1.0us control1.0us tris0.5us control0.5us tris0.25us control0.25us
+#   E2E_DRY_RUN=1 print every command, run nothing
+#
+# Expects `inputs` and `golden` unpacked into the example directory first (REPRODUCE.md, "Data").
+# Flag sources: fitting/_campaign_offset71_20261208.sh (campaign), _release_snapshot_20261221/isolated_smoke_all.sh
+# (smoke), fitting/_plot_offset_20261207.sh and the docstrings of analysis/composite_*_aSyn.py (figures).
+set -euo pipefail
+
+HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+E=$HERE                                   # jaxent/examples/4_aSyn
+REPO=$(cd "$E/../../.." && pwd)           # directory holding jaxent/
+PYBIN=${PY:-python}
+PYI=("$PYBIN" -I)
+JOBS=${JOBS:-10}
+DRY=${E2E_DRY_RUN:-0}
+MODE=${1:-}
+ALL_ENS="shaw tris1.0us control1.0us tris0.5us control0.5us tris0.25us control0.25us"
+ENSEMBLES=${ENSEMBLES:-$ALL_ENS}
+CONDITIONS=Tris_only,Extracellular,Intracellular,Lysosomal
+SPLIT=seqclu3_strat_segment_noNtip
+D=$E/data/_aSyn
+F=$E/fitting
+STAMP=20261208                            # date suffix of the golden campaign directories
+
+die() { echo "e2e: $*" >&2; exit 2; }
+run() { printf '+'; printf ' %q' "$@"; echo; if [ "$DRY" != 1 ]; then "$@"; fi; }
+step() { echo; echo "=== $* $(date +%T)"; }
+
+case $MODE in smoke|stage1|campaign|select|figures|all) ;; *) die "usage: bash e2e.sh smoke|stage1|campaign|select|figures|all";; esac
+[ -n "${OUT:-}" ] || die "OUT (absolute output root) is required"
+case $OUT in /*) ;; *) die "OUT must be absolute: $OUT";; esac
+OUT_REAL=$(realpath -m "$OUT")
+case $OUT_REAL/ in "$REPO"/*) die "OUT must be outside the repository ($REPO)";; esac
+for n in $ENSEMBLES; do case " $ALL_ENS " in *" $n "*) ;; *) die "unknown ensemble $n";; esac; done
+
+# ensemble -> feature dir: as the ENS array of _campaign_offset71_20261208.sh
+feat_dir() {
+  case $1 in
+    shaw)          echo "$D/shaw_MD/features";;
+    tris1.0us)     echo "$D/tris_MD/features";;
+    control1.0us)  echo "$D/control_MD/features";;
+    tris0.5us)     echo "$D/tris_MD/features_0.5us";;
+    control0.5us)  echo "$D/control_MD/features_0.5us";;
+    tris0.25us)    echo "$D/tris_MD/features_0.25us";;
+    control0.25us) echo "$D/control_MD/features_0.25us";;
+  esac
+}
+campaign_dir() { echo "$OUT_REAL/_resPF_offset71_seqclu3_$1_SigmaMSE_2000"; }
+golden_dir()   { echo "$F/_resPF_offset71_seqclu3_$1_SigmaMSE_2000_$STAMP"; }
+
+# --- bundles: inputs for everything, golden for every comparison
+step "verify bundles"
+for tier in inputs golden; do run "${PYI[@]}" -m jaxent.examples.common.bundles verify 4_aSyn $tier --root "$REPO"; done
+[ "$DRY" = 1 ] || mkdir -p "$OUT_REAL"
+
+cmp_json() {   # JSON data equality (key order and formatting ignored)
+  [ "$DRY" = 1 ] && { echo "+ compare JSON $1 == $2"; return 0; }
+  "${PYI[@]}" - "$1" "$2" <<'PYEOF'
+import json, sys
+a, b = (json.load(open(p)) for p in sys.argv[1:3])
+print("JSON IDENTICAL" if a == b else "JSON DIFFERS", sys.argv[1]); sys.exit(0 if a == b else 1)
+PYEOF
+}
+
+stage1_one() {   # $1 ensemble, $2 output dir. Flags from run_two_stage run_scale_campaign: --approach offset --anchor 71-76
+  run "${PYI[@]}" "$F/calibrate_bv_scale_aSyn.py" --out "$2" --approach offset --anchor 71-76 \
+      --features-dir "$(feat_dir "$1")"
+  cmp_json "$2/fixed_bv_params.json" "$(golden_dir "$1")_stage1/fixed_bv_params.json"
+}
+
+do_smoke() {
+  step "smoke: stage 1 shaw + single stage-2 fit (shaw / Tris_only / split 000 / maxent 1.0)"
+  stage1_one shaw "$OUT_REAL/smoke/shaw_stage1"
+  # exact command of isolated_smoke_all.sh (aSyn part); defaults of run_two_stage COMMON/SCALE_OPTIONS spelled out
+  run "${PYI[@]}" "$F/optimise_aSyn_conditions_BV.py" --condition Tris_only --maxent-values 1.0 \
+      --n-steps 2000 --fixed-bv-params "$OUT_REAL/smoke/shaw_stage1/fixed_bv_params.json" \
+      --output-dir "$OUT_REAL/smoke/out_asyn" \
+      --regulariser reverseKL --inner-step-size 0.1 --bvreg-range 0,0 --n-replicates 1 --loss-function SigmaMSE \
+      --bv-reg-function L1 --split-types $SPLIT --initial-steps 0 --initial-learning-rate 1.0 \
+      --learning-rate 1.0 --ema-alpha 0.5 --forward-model-scaling 1000.0 --model-parameters-lr-scale 1.0 \
+      --precision-name precision_measured.npz --features-dir "$(feat_dir shaw)"
+  local r=Tris_only_SigmaMSE_${SPLIT}_split000_maxent1.0_bvreg0.0_bvregfnL1_results.hdf5
+  run "${PYI[@]}" -m jaxent.examples.common.compare_runs "$OUT_REAL/smoke/out_asyn/$SPLIT/$r" \
+      "$(golden_dir shaw)/$SPLIT/$r"
+  step "smoke: stage 1 tris0.25us"
+  stage1_one tris0.25us "$OUT_REAL/smoke/tris0.25us_stage1"
+  echo "SMOKE PASSED"
+}
+
+do_stage1() {
+  for n in $ENSEMBLES; do step "stage 1 $n"; stage1_one "$n" "$OUT_REAL/stage1/$n"; done
+}
+
+do_campaign() {
+  local failed=0
+  for name in $ENSEMBLES; do
+    local out; out=$(campaign_dir "$name")
+    if [ "$DRY" != 1 ] && grep -q SCALE_CAMPAIGN_DONE "${out}.campaign.log" 2>/dev/null; then   # re-runnable, as the original
+      echo "=== $name already done"; continue
+    fi
+    step "campaign $name"
+    # flags verbatim from _campaign_offset71_20261208.sh; 4 conditions x 12 strengths x 3 splits, 2000 steps.
+    # run_two_stage also runs stage 1 (-> ${out}_stage1) and select_asyn_residue_pf.py at the end.
+    if [ "$DRY" = 1 ]; then
+      run "${PYI[@]}" "$F/run_two_stage_BV_aSyn_conditions.py" --stage1 scale20-80 --bv-approach offset --anchor 71-76 \
+          --loss SigmaMSE --precision-name precision_measured.npz --split-type $SPLIT \
+          --features-dir "$(feat_dir "$name")" --n-steps 2000 --jobs "$JOBS" --out "$out"
+    elif ! "${PYI[@]}" "$F/run_two_stage_BV_aSyn_conditions.py" --stage1 scale20-80 --bv-approach offset --anchor 71-76 \
+          --loss SigmaMSE --precision-name precision_measured.npz --split-type $SPLIT \
+          --features-dir "$(feat_dir "$name")" --n-steps 2000 --jobs "$JOBS" --out "$out" > "${out}.campaign.log" 2>&1; then
+      echo "=== $name FAILED (see ${out}.campaign.log)"; failed=1
+    fi
+  done
+  return $failed
+}
+
+cmp_picks() {   # $1 new picks.csv, $2 golden picks.csv: identical text columns, numeric columns allclose (rtol 1e-6)
+  [ "$DRY" = 1 ] && { echo "+ compare picks $1 vs $2"; return 0; }
+  "${PYI[@]}" - "$1" "$2" <<'PYEOF'
+import sys
+import numpy as np, pandas as pd
+a, b = (pd.read_csv(p) for p in sys.argv[1:3])
+ok = list(a.columns) == list(b.columns) and len(a) == len(b)
+if ok:
+    for c in a.columns:
+        if a[c].dtype.kind in "fi" and b[c].dtype.kind in "fi":
+            good = np.allclose(a[c], b[c], rtol=1e-6, equal_nan=True)
+        else:
+            good = a[c].astype(str).equals(b[c].astype(str))
+        if not good:
+            print("  DIFF column", c); ok = False
+print(("PICKS IDENTICAL" if ok else "PICKS DIFFER"), sys.argv[1], f"({len(a)} rows)"); sys.exit(0 if ok else 1)
+PYEOF
+}
+
+do_select() {
+  # run_two_stage already ends with this call (same flags); re-run it by hand on existing fits. The script defaults
+  # (--split-type sequence_cluster, --loss MSE, Tris-MD features, --stage1 required) are wrong for this campaign.
+  local failed=0
+  for name in $ENSEMBLES; do
+    local out; out=$(campaign_dir "$name")
+    step "select $name"
+    run "${PYI[@]}" "$E/analysis/select_asyn_residue_pf.py" --runs "$out" --stage1 "${out}_stage1" \
+        --conditions $CONDITIONS --split-type $SPLIT --loss SigmaMSE --features-dir "$(feat_dir "$name")"
+    cmp_picks "$out/_selection/picks.csv" "$(golden_dir "$name")/_selection/picks.csv" || failed=1
+  done
+  return $failed
+}
+
+do_figures() {
+  # Selection weights are in $OUT; the figure scripts look for <fit-root>/_resPF_offset71_seqclu3_<name>_SigmaMSE_2000_<date>.
+  local root=$OUT_REAL/_fitroot
+  [ "$DRY" = 1 ] || mkdir -p "$root"
+  for name in $ENSEMBLES; do run ln -sfn "$(campaign_dir "$name")" "$root/_resPF_offset71_seqclu3_${name}_SigmaMSE_2000_$STAMP"; done
+  local T=$D/tris_MD C=$D/control_MD S=$D/shaw_MD DA=$E/data
+  for name in $ENSEMBLES; do
+    # per-ensemble args from _plot_offset_20261207.sh: features, xtc, pdb, cluster dir, ddF frame threshold
+    local x p cl mf
+    case $name in
+      shaw)          x=$S/shaw_all_combined.xtc;          p=$S/shaw_top.pdb;           cl=$DA/_cluster_inertia_shaw;           mf=4;;
+      tris1.0us)     x=$T/tris_all_combined.xtc;          p=$T/md_mol_center_coil.pdb; cl=$DA/_cluster_inertia;                mf=50;;
+      tris0.5us)     x=$T/tris_all_combined_0.5us.xtc;    p=$T/md_mol_center_coil.pdb; cl=$DA/_cluster_inertia_tris_0.5us;     mf=100;;
+      tris0.25us)    x=$T/tris_all_combined_0.25us.xtc;   p=$T/md_mol_center_coil.pdb; cl=$DA/_cluster_inertia_tris_0.25us;    mf=100;;
+      control1.0us)  x=$C/control_all_combined.xtc;       p=$C/md_with_chain.pdb;      cl=$DA/_cluster_inertia_control;        mf=50;;
+      control0.5us)  x=$C/control_all_combined_0.5us.xtc; p=$C/md_with_chain.pdb;      cl=$DA/_cluster_inertia_control_0.5us;  mf=100;;
+      control0.25us) x=$C/control_all_combined_0.25us.xtc; p=$C/md_with_chain.pdb;     cl=$DA/_cluster_inertia_control_0.25us; mf=100;;
+    esac
+    local ex; ex=$(campaign_dir "$name")/_selection/_extracted
+    step "figure: free-energy plots $name  [NEEDS RAW TRAJECTORY $x, topology and $cl; none are bundled]"
+    if [ "$DRY" != 1 ] && [ ! -f "$x" -o ! -f "$cl/cluster_labels.npy" ]; then
+      echo "SKIP $name: raw trajectory or cluster outputs missing (see REPRODUCE.md, steps 1 and 3)"; continue
+    fi
+    run "${PYI[@]}" "$E/analysis/plot_feature_distributions_aSyn_conditions.py" --absolute-paths --extracted-dir "$ex" \
+        --output-dir "$ex/plots_feature_distributions_styled" --plots free_energy \
+        --feature-npz "$(feat_dir "$name")/features.npz" --topology-json "$(feat_dir "$name")/topology.json" \
+        --top-pdb "$p" --traj-xtc "$x" --cluster-labels-npy "$cl/cluster_labels.npy" \
+        --shape-axes-npy "$cl/shape_axes.npy" --ctail-rg-npy "$cl/ctail_rg.npy" \
+        --macro-cluster-labels-npy "$cl/coarse_cluster_labels.npy" --ddf-min-frames "$mf" \
+        --metrics ruleD_gci ruleD_gci_ens val_mse_min val_sigma_mse_min
+  done
+  # Composites. All read data/_cluster_inertia*/coarse_cluster_labels.npy [NEEDS cluster outputs, not bundled].
+  step "figure: truncation populations  [NEEDS data/_cluster_inertia* coarse labels]"
+  run "${PYI[@]}" "$E/analysis/compare_md_truncations_aSyn.py" --bv-approach offset71 --fit-root "$root" --out "$OUT_REAL/figures/md_truncations"
+  for ens in tris-offset71 control-offset71 shaw-offset71; do
+    step "figure: standard composite $ens  [NEEDS styled plots from the trajectory step above]"
+    run "${PYI[@]}" "$E/analysis/composite_tris_md_standard_aSyn.py" --ensemble $ens --fit-root "$root" --out "$OUT_REAL/figures/standard_$ens"
+  done
+  # fig 6 composite has no --fit-root: it reads $E/fitting/_resPF_offset71_..._$STAMP (place or symlink the runs there)
+  step "figure: fig 6 truncation composite  [NEEDS styled plots; reads runs from $E/fitting]"
+  run "${PYI[@]}" "$E/analysis/composite_fig6_truncations_aSyn.py" --bv-approach offset71 --out "$OUT_REAL/figures/fig6"
+}
+
+case $MODE in
+  smoke)    do_smoke;;
+  stage1)   do_stage1;;
+  campaign) do_campaign;;
+  select)   do_select;;
+  figures)  do_figures;;
+  all)      do_smoke; do_stage1; do_campaign; do_select; do_figures;;
+esac
+echo; echo "e2e $MODE: OK"

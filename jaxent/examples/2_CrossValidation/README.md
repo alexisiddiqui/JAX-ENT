@@ -1,3 +1,5 @@
+> To reproduce this example end to end (environment, data bundles, pipeline, regression checks) see [REPRODUCE.md](REPRODUCE.md).
+
 # Example 2: Cross-Validation with Real Experimental Data (MoPrP)
 
 ## Overview
