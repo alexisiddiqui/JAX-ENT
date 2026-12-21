@@ -42,7 +42,7 @@ Active example suites include:
 
 - `1_IsoValidation_OMass`
 - `2_CrossValidation`
-- `3_CrossValidationBV`
+- `4_aSyn`
 - `predict_traj`
 - shared helpers in `examples/common`
 
@@ -178,8 +178,10 @@ The example directories are rich and large. Treat them as workflow references, n
   - Real experimental MoPrP HDX workflow.
   - Emphasizes data extraction/prep, structural clustering, cross-validation, and model comparison.
 
-- **Example 3 (`3_CrossValidationBV`)**
-  - Extends Example 2 with 2D hyperparameter sweeps over MaxEnt and BV regularization.
+- **Example 4 (`4_aSyn`)**
+  - α-synuclein residue protection factors across conditions and sampling depths, with BV rate offsets.
+
+Older experiments (ATLAS_BV, 3_CrossValidationBV, 5_SAXS, combined_fixed_effects) live on the `archive` branch.
 
 - **`predict_traj`**
   - Directory-level and clustered trajectory prediction entrypoints.

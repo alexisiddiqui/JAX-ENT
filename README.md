@@ -86,9 +86,21 @@ While PyMOL is not required for the featurisation and optimisation steps, it is 
 
 ### Examples:
 
-All experiments presented in the paper can be found in the examples folder. These are designed to provide understanding of the exposed API to integrate into more complex workflows.
+The experiments presented in the thesis chapter are in `jaxent/examples/`, each with a `REPRODUCE.md` (environment,
+data bundles, pipeline) and an `e2e.sh` (smoke test plus full campaign). See [jaxent/examples/README.md](jaxent/examples/README.md).
 
-On a modern laptop these examples should take 20-60 minutes each on the CPU, GPUs not yet tested.
+| Example | Experiment |
+|---|---|
+| `1_IsoValidation_OMass` | TeaA synthetic population recovery |
+| `2_CrossValidation` | MoPrP uptake and opening restraints |
+| `4_aSyn` | α-synuclein conditions and sampling |
+| `predict_traj` | trajectory prediction entry points |
+
+Older experiments (ATLAS_BV, 3_CrossValidationBV, 5_SAXS, combined_fixed_effects, the policy-sidecar and OMC
+hierarchical analyses, and the deprecated notebooks) are not part of this release. They are preserved, runnable as they
+were, on the `archive` branch (tag `archive-2026-12-21`).
+
+A smoke test takes a few minutes on a CPU; the full campaigns are HPC-scale (hours with 10 parallel jobs).
 
 For users looking to just perform integration of physics-simulation ensembles we would recommend using the CLI methods.
 

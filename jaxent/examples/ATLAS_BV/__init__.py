@@ -1,1 +1,0 @@
-"""ATLAS Boltzmann-validation example."""
