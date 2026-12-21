@@ -33,14 +33,14 @@ location, not the working directory).
 | `golden` (224 files) | manifests and `_selection` tables of the four campaigns, round-1 runs pooled into the round-2 priors, the round-2 smoke-test runs | `ea5a038f...428cec2` |
 
 Full hashes: `c0347c2783e9d92d577e2fdb095102c35635fb6eaaad6a6b0ec304c81adcd7d8` (inputs),
-`ea5a038fa01e4f8de2129c17f80caec30dc72015aa8b6ad70361d2924428cec2` (golden). The Google Drive ids in
-`bundle.yaml` are still pending, so unpack from a downloaded tarball:
+`ea5a038fa01e4f8de2129c17f80caec30dc72015aa8b6ad70361d2924428cec2` (golden). `unpack` downloads each
+tarball from Google Drive (`gdrive_id` in `bundle.yaml`; needs `pip install gdown`; folder: https://drive.google.com/drive/folders/1_VKVyjodQPiDM-1aA2BsYHvgv4j0hwMe).
+To use a tarball you already have, add `--tarball /path/to/1_IsoValidation_OMass-<tier>-v1.tar.gz`.
 
 ```bash
 PY=.venv-repro/bin/python
 for t in inputs golden; do
-  $PY -I -m jaxent.examples.common.bundles unpack 1_IsoValidation_OMass $t --dest <repo root> \
-      --tarball /path/to/1_IsoValidation_OMass-$t-v1.tar.gz       # sha256 is checked against bundle.yaml
+  $PY -I -m jaxent.examples.common.bundles unpack 1_IsoValidation_OMass $t --dest <repo root>   # sha256 is checked against bundle.yaml
 done
 $PY -I -m jaxent.examples.common.bundles verify 1_IsoValidation_OMass inputs --root <repo root>
 ```

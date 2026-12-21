@@ -19,8 +19,9 @@ uv export --frozen --no-hashes --no-emit-project > requirements.lock.txt
 uv pip install -r requirements.lock.txt && uv pip install --no-deps .
 
 # data for one example, then a one-fit regression check against the golden bundle
-python -m jaxent.examples.common.bundles unpack 4_aSyn inputs --dest . --tarball <path>/4_aSyn-inputs-v1.tar.gz
-python -m jaxent.examples.common.bundles unpack 4_aSyn golden --dest . --tarball <path>/4_aSyn-golden-v1.tar.gz
+uv pip install gdown     # bundles download from Google Drive: https://drive.google.com/drive/folders/1_VKVyjodQPiDM-1aA2BsYHvgv4j0hwMe
+python -m jaxent.examples.common.bundles unpack 4_aSyn inputs --dest .
+python -m jaxent.examples.common.bundles unpack 4_aSyn golden --dest .
 PY=python OUT=/tmp/jaxent_e2e bash jaxent/examples/4_aSyn/e2e.sh smoke
 ```
 

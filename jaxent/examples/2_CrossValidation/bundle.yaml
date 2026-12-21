@@ -4,7 +4,7 @@ description: 'MoPrP uptake and opening restraints (thesis chapter: MoPrP). Bundl
 bundles:
   inputs:
     version: 1
-    gdrive_id: null
+    gdrive_id: 1CeCBjc99DSMpbBumcjr8tpuv4yaN198n
     sha256: a8686144f63fc24478f49afbe62958a31607ed9ff5cd40f377475e1dd9cb3d6e
     description: 'Gitignored inputs read by fitting/jaxENT/run_moprp_recipe_sidecars.py (phases prepare, pool-prior,
       his-prior, p1-prior, p2-prior, fit), analysis/select_moprp_recipe_sidecars.py and analysis/plot_moprp_narrative_bars.py:
@@ -37,7 +37,7 @@ bundles:
     - analysis/_MoPrP_analysis_clusters_feature_spec_AF2_test/clusters/AF2_Filtered/AF2_Filtered_frame_to_cluster.csv
   golden:
     version: 1
-    gdrive_id: null
+    gdrive_id: 13nmWq9-sZJ-fFOz_XuCKDydj2Lzxuz8Q
     sha256: 5e1b31c7d34bee6dafe7414a9085f37e1d2b31979317ca594a7a0bcd4fde979a
     description: 'Regression references from the _moprp_bv_prior_20261116 campaign: manifest and bv_priors, all
       p0 variants (incl. hierC_p1/hierC_p2 added by the p1-prior/p2-prior phases), prepared features and datasplits,
@@ -98,7 +98,7 @@ bundles:
     - fitting/jaxENT/_moprp_bv_prior_20261116/runs/AF2_filtered/kl_hierCp1soft_p0_adam0.1_cal-poolhis-offset-frameuptake/split005/MoPrP_frame_uptake_AF2_filtered_sigMSE_kl_hierCp1soft_p0_adam0.1_cal-poolhis-offset-frameuptake_blocks_split005_S00_0.0003162/MoPrP_frame_uptake_AF2_filtered_sigMSE_kl_hierCp1soft_p0_adam0.1_cal-poolhis-offset-frameuptake_blocks_split005_S00_0.0003162_results.hdf5
   study:
     version: 1
-    gdrive_id: null
+    gdrive_id: 1ZI2jZZCr_PTovl2hHn7EhO2E1xa5pihW
     sha256: 1b00f8ecd47ff28fcd16ecc17912837166448e45928d2f1c943b7758f0b8805c
     description: 'Optional. The few files of the recovery-gulf study (artifacts/recovery_gulf_20261103, REPO-root
       relative) that data/build_moprp_p0_hierarchy.py (d0_common, c0_common, d2a_Q) and the runner prepare cross-check

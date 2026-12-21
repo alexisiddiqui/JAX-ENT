@@ -24,7 +24,8 @@ non-editable install and `-I`, so no stray `PYTHONPATH` or working-directory mod
 ## 2. Data
 
 Large inputs are not in git. They are three versioned tarballs described in `bundle.yaml` (sha256 is checked on
-unpack; `gdrive_id` is pending until the Google Drive / Zenodo upload, so pass `--tarball` for now).
+unpack). `unpack` downloads them from Google Drive via `gdrive_id` (needs `pip install gdown`; folder: https://drive.google.com/drive/folders/1_VKVyjodQPiDM-1aA2BsYHvgv4j0hwMe);
+pass `--tarball <file>` to use a local copy instead.
 
 | tier | sha256 | size | unpacks into | needed for |
 |---|---|---|---|---|
@@ -33,9 +34,8 @@ unpack; `gdrive_id` is pending until the Google Drive / Zenodo upload, so pass `
 | `study` (optional) | `1b00f8ecd47ff28fcd16ecc17912837166448e45928d2f1c943b7758f0b8805c` | 0.4 MB | repository root (`root: repo`) | `hierarchy`; if present, `prepare` also cross-checks the tracked inputs against it |
 
 ```bash
-B=<dir with the tarballs>
 for t in inputs golden study; do
-  python -I -m jaxent.examples.common.bundles unpack 2_CrossValidation $t --dest <ISO>/src --tarball $B/2_CrossValidation-$t-v1.tar.gz
+  python -I -m jaxent.examples.common.bundles unpack 2_CrossValidation $t --dest <ISO>/src
 done
 python -I -m jaxent.examples.common.bundles verify 2_CrossValidation inputs --root <ISO>/src   # also golden / study
 ```

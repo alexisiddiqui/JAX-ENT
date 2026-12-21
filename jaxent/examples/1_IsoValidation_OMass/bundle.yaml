@@ -4,7 +4,7 @@ description: 'TeaA synthetic population recovery (thesis chapter: TeaA). Bundles
 bundles:
   inputs:
     version: 1
-    gdrive_id: null
+    gdrive_id: 1Mv5ZXNdJl5X_jJ0jgm3WRovrCyQMNJ8V
     sha256: c0347c2783e9d92d577e2fdb095102c35635fb6eaaad6a6b0ec304c81adcd7d8
     description: 'Everything the round-1/round-2 recipe campaigns (residue and pepsin layouts) and their selection
       read: candidate-ensemble features, synthetic targets with all noise realisations, the seqclu3 pairs splits,
@@ -23,7 +23,7 @@ bundles:
     - data/_Bradshaw/Reproducibility_pack_v2/data/trajectories/TeaA_ref_closed_state.pdb
   golden:
     version: 1
-    gdrive_id: null
+    gdrive_id: 10QcRi1nodzBhe-J1UbK61f3C0PrmkAYP
     sha256: ea5a038fa01e4f8de2129c17f80caec30dc72015aa8b6ad70361d2924428cec2
     description: 'Reference outputs for regression: manifests and selection tables of the four campaigns (round
       1 and round 2, residue and pepsin), the round-1 runs pooled into the round-2 priors (so round 2 can be prepared

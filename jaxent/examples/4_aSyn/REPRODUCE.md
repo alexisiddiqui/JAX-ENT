@@ -23,8 +23,8 @@ Run everything with `$ISO/venv/bin/python -I` from a directory outside the check
 
 ## Data
 
-Bundles are defined in `bundle.yaml`; tarballs `4_aSyn-<tier>-v1.tar.gz`. Download location: Google Drive for now
-(`gdrive_id` pending in `bundle.yaml`), Zenodo later.
+Bundles are defined in `bundle.yaml`; tarballs `4_aSyn-<tier>-v1.tar.gz`. `unpack` downloads them from Google Drive
+via `gdrive_id` (needs `pip install gdown`; folder: https://drive.google.com/drive/folders/1_VKVyjodQPiDM-1aA2BsYHvgv4j0hwMe); Zenodo later.
 
 | tier | sha256 | contents |
 |---|---|---|
@@ -34,8 +34,8 @@ Bundles are defined in `bundle.yaml`; tarballs `4_aSyn-<tier>-v1.tar.gz`. Downlo
 ```bash
 cd /tmp                                    # never run from inside the unpacked data
 for t in inputs golden; do
-  $ISO/venv/bin/python -I -m jaxent.examples.common.bundles unpack 4_aSyn $t --dest "$ISO/src" --tarball /path/to/4_aSyn-$t-v1.tar.gz
-done                                       # without --tarball: downloads gdrive_id (pending)
+  $ISO/venv/bin/python -I -m jaxent.examples.common.bundles unpack 4_aSyn $t --dest "$ISO/src"
+done                                       # add --tarball <file> to use a local copy
 $ISO/venv/bin/python -I -m jaxent.examples.common.bundles verify 4_aSyn inputs --root "$ISO/src"
 ```
 

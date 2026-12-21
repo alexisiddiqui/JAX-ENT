@@ -145,7 +145,12 @@ def download(spec: dict, example: str, tier: str, dest: Path) -> Path:
     import gdown
     target = dest / tarball_name(example, tier, spec)
     if not target.exists():
-        gdown.download(f"https://drive.google.com/uc?id={spec['gdrive_id']}", str(target), quiet=False)
+        dest.mkdir(parents=True, exist_ok=True)
+        partial = target.with_name(target.name + ".part")
+        if gdown.download(id=spec["gdrive_id"], output=str(partial), quiet=False) is None:
+            partial.unlink(missing_ok=True)
+            raise SystemExit(f"{example} {tier}: download of gdrive_id {spec['gdrive_id']} failed")
+        partial.rename(target)
     return target
 
 

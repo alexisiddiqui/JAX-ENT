@@ -6,7 +6,7 @@ description: 'alpha-synuclein conditions and sampling (thesis chapter: alpha-syn
 bundles:
   inputs:
     version: 1
-    gdrive_id: null
+    gdrive_id: 1-42hsu-b96HiqQZBJR2ngl2fpTY4zUq2
     sha256: 71637a2916ed421db2999090a4284e197700ee1459e6596a1100654e3eb1b20a
     description: 'Everything stage 1 (calibrate_bv_scale_aSyn.py --approach offset --anchor 71-76), stage 2 (optimise_aSyn_conditions_BV.py)
       and analysis/select_asyn_residue_pf.py read, for all 7 ensembles and 4 conditions: per-ensemble BV features.npz
@@ -65,7 +65,7 @@ bundles:
     - analysis/_ensemble_neff_20261113/neff_table.csv
   golden:
     version: 1
-    gdrive_id: null
+    gdrive_id: 1PO4SQzuLhKO89bY9PXbQf2xfNC8jwvnw
     sha256: 184faa4d96a8d84b4a8659d943c4a760ec9bb0714370bf33d4cb9502669b15b3
     description: 'Regression references for the 7 offset71 campaigns (run 2026-12-08): scale_campaign_manifest.json,
       selection candidates.csv/picks.csv and the extracted selected frame weights per rule, and the stage-1 fixed_bv_params.json/calibration.csv;
