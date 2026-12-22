@@ -1,0 +1,118 @@
+# Reproducing the TeaA synthetic population recovery
+
+TeaA has known open/closed populations (40 % open, 60 % closed), so synthetic HDX-MS uptake with known noise tests
+whether the reweighting recipe (sigma-weighted MSE, reverse-KL to a prior divided by a strength S, rule D / GCI
+selection) recovers them. Two ensembles (ISO_BI with open/closed, ISO_TRI with an intermediate), two noise levels,
+three noise seeds, three sequence-clustered splits and 41 strengths give 1,476 fits per campaign. See the TeaA
+section of the thesis chapter ("TeaA: synthetic population recovery") for the scientific framing.
+
+Paths below are relative to this example directory, `jaxent/examples/1_IsoValidation_OMass/` (call it `E`).
+
+## 1. Environment
+
+The published numbers were produced with Python 3.13.1, jax 0.4.35, jaxlib 0.4.34 and optax 0.2.4 on CPU.
+The code needs Python >= 3.11, but only the pinned versions are verified bitwise. A plain `pip install .`
+resolves a newer JAX (0.10.x) and will not reproduce the numbers. Install pinned to `uv.lock`:
+
+```bash
+cd <repo root>
+uv export --frozen --no-hashes --no-emit-project -q > requirements.lock.txt
+uv venv -q -p 3.13.1 .venv-repro
+VIRTUAL_ENV=$PWD/.venv-repro uv pip install -q -r requirements.lock.txt
+VIRTUAL_ENV=$PWD/.venv-repro uv pip install -q --no-deps .      # non-editable, as in the verified smoke run
+```
+
+Run scripts with `.venv-repro/bin/python -I` from outside the repository (all paths are resolved from the script
+location, not the working directory).
+
+## 2. Data
+
+| Tier | Contents | sha256 (`bundle.yaml`) |
+|---|---|---|
+| `inputs` (88 files) | candidate-ensemble features (`fit_features`), synthetic targets with all noise realisations (`target_frame_uptake`), the `seqclu3_pairs` splits (residue and pepsin-groups), cluster assignments, reference PDB | `c0347c27...adcd7d8` |
+| `golden` (224 files) | manifests and `_selection` tables of the four campaigns, round-1 runs pooled into the round-2 priors, the round-2 smoke-test runs | `ea5a038f...428cec2` |
+
+Full hashes: `c0347c2783e9d92d577e2fdb095102c35635fb6eaaad6a6b0ec304c81adcd7d8` (inputs),
+`ea5a038fa01e4f8de2129c17f80caec30dc72015aa8b6ad70361d2924428cec2` (golden). `unpack` downloads each
+tarball from Google Drive (`gdrive_id` in `bundle.yaml`; needs `pip install gdown`; folder: https://drive.google.com/drive/folders/1_VKVyjodQPiDM-1aA2BsYHvgv4j0hwMe).
+To use a tarball you already have, add `--tarball /path/to/1_IsoValidation_OMass-<tier>-v1.tar.gz`.
+
+```bash
+PY=.venv-repro/bin/python
+for t in inputs golden; do
+  $PY -I -m jaxent.examples.common.bundles unpack 1_IsoValidation_OMass $t --dest <repo root>   # sha256 is checked against bundle.yaml
+done
+$PY -I -m jaxent.examples.common.bundles verify 1_IsoValidation_OMass inputs --root <repo root>
+```
+
+The upstream steps (step 3.1 only) need the raw Bradshaw trajectories, packaged as `iso_validation_data.tar.gz`
+and unpacked with `unpack_iso_validation_data.py`. They are not needed for anything else.
+
+## 3. Pipeline
+
+Campaigns live in `E/fitting/jaxENT/_self_consistent_iso/`. `e2e.sh` runs steps 3-6 for you
+(`OUT=<abs dir outside the repo> PY=... LAYOUT=residue|pepsin bash e2e.sh round1|select|round2|all`).
+
+**1. Upstream (provided by `inputs`).** Built from the raw trajectories by
+`data/extract_OpenClosed_clusters.py` (-> `data/_clustering_results`), `fitting/jaxENT/featurise_ISO_TRI_BI.py
+--kint-provider jaxent` (-> `fit_features`), `data/generate_iso_targets.py` (-> `target_frame_uptake`, including all
+noise realisations) and `splitdata_ISO.py` (step 2). The exact argv of these upstream runs was not recorded; only
+the `--kint-provider jaxent` option and the output locations are known. Regenerating them from raw data is
+therefore not a verified path: use the bundle.
+
+**2. Splits (inputs provided).** Three sequence-clustered splits, made on the noiseless target:
+`python fitting/jaxENT/splitdata_ISO.py --split-types sequence_cluster_stratified --n-clusters 3 --strata pairs`
+(`--num-splits` defaults to 3). The pepsin splits add `--overlap-groups`. Other options (`--ensemble`,
+`--features-dir`, `--output-dir`, `--dfrac-file`, `--segs-file`) were not recorded; the outputs are
+`datasplits_seqclu3_pairs` and `datasplits_seqclu3_pairs_pepsin_groups`.
+
+**3. Round 1 (uniform prior).** Residue layout, campaign `recipe_seqclu3_pairs_20261202`:
+```bash
+$PY -I E/fitting/jaxENT/run_iso_recipe.py --phase prepare --output-dir $OUT/round1 \
+    --splits-dir E/fitting/jaxENT/_self_consistent_iso/datasplits_seqclu3_pairs/sequence_cluster_stratified --s-grid-n 41
+$PY -I E/fitting/jaxENT/run_iso_recipe.py --phase fit --jobs 10 --output-dir $OUT/round1
+```
+Pepsin layout (`recipe_seqclu3_pairs_pepsin_20261203`) adds `--layout pepsin --normalize-sparse-map-rows` and
+`--splits-dir .../datasplits_seqclu3_pairs_pepsin_groups/sequence_cluster_stratified`. Cost: 1,476 fits;
+the recorded fit wall time with 10 jobs was 10,720 s (residue) and 11,076 s (pepsin), about 3 h each.
+Golden: `recipe_seqclu3_pairs_20261202/{manifest.json,_selection}` in the `golden` bundle.
+
+**4. Selection.** `$PY -I E/analysis/select_iso_recipe.py --runs $OUT/round1` writes `_selection/{candidates,picks,
+summary}.csv`. Always pass `--runs`: its default points at an old campaign (`recipe_seqclu3_20261114`).
+Expected: `picks.csv` identical to the golden one in ensemble, sigma, seed, split, S, rule and kind.
+
+**5. Round 2 (prior pooled from round-1 `ruleD_gci` picks).**
+```bash
+$PY -I E/fitting/jaxENT/run_iso_recipe.py --phase prepare --output-dir $OUT/round2 --splits-dir <as above> \
+    --s-grid-n 41 --prior-from $OUT/round1 --prior-rule ruleD_gci
+$PY -I E/fitting/jaxENT/run_iso_recipe.py --phase fit --jobs 10 --output-dir $OUT/round2
+```
+Campaign `recipe_seqclu3_pairs_round2_20261205` (pepsin: `..._pepsin_round2_20261205`). Recorded fit time with 10
+jobs: 11,007 s (residue), 11,151 s (pepsin), about 3 h each. Round-2 held-out scores are not independent of the
+data, because the pooled picks were fitted on every split's training residues (accepted and labelled in the
+manifests). Then run selection again with `--runs $OUT/round2`.
+
+**6. Plots.** `$PY -I E/analysis/plot_iso_recipe_recovery.py --runs $OUT/round2` writes
+`recovery_vs_strength`, `selection_vs_strength`, `strength_scatter_sigma<s>` and `selection_bars_sigma<s>`
+(png and pdf) into `<campaign>/_selection/`. Pass `--runs` for round 1 as well to plot it.
+
+## 4. Regression testing
+
+- **Smoke (about 30 s per layout, bitwise).** `OUT=<dir> PY=<venv python> LAYOUT=residue bash E/e2e.sh smoke`
+  (and `LAYOUT=pepsin`) prepares round 2 from the golden round-1 picks, refits iso_bi / sigma 0.01 / seed 0 /
+  split 0 / S index 18, and compares the history (weights, model parameters, losses, full trajectory) with the
+  golden run via `jaxent.examples.common.compare_runs`, plus `cmp` of the four pooled priors. Verified bitwise
+  identical for both layouts in an isolated install (Python 3.13.1, uv.lock).
+- **Full campaign (HPC).** `bash E/e2e.sh all` (round 1, selection, round 2), once per layout, each fit phase
+  about 3 h on 10 cores. It compares the new `picks.csv` with the golden one; picks are expected identical. The
+  full-campaign pass has not been run end to end for this release.
+
+## 5. Known caveats
+
+- Campaign directories store absolute paths in their specs. Completion checks are relocatable, but a campaign
+  moved between machines should be re-prepared rather than edited; the round-2 priors are read from
+  `<campaign>/priors/`.
+- The argv of the round-1 `prepare` phases, the splits and all upstream data generation was not recorded
+  (the manifests record `fit` phases only); flags above come from the manifests' `settings`.
+- `select_iso_recipe.py --runs` defaults to an old campaign; always pass it.
+- A plain `pip install .` resolves newer JAX and changes results at the bit level.

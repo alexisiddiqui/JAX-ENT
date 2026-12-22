@@ -15,6 +15,83 @@ sum. Keep optimization and selection on the identical fitted forward model and
 saved parameters. Recovery, ESS, and ground-truth Sigma are evaluation-only.
 The historical campaigns below retain their original stated conventions.
 
+### Campaign-local fitting trajectories (2026-10-23)
+
+Never import optimization trajectories from another campaign. Every new MoPrP
+arm fits its own MaxEnt and OMC histories from the configured initial weights
+and BV priors. Reproducing an older history's validation MSE does not establish
+equivalence to a fresh optimization under the current implementation.
+
+Automatic MaxEnt-history borrowing has been removed from both MoPrP runners.
+Configuration sources provide settings only. New manifests record
+`trajectory_policy=campaign_local_only`, zero imported histories, and SHA256
+fingerprints of the fitting code. Resuming requires the same frozen code and
+inputs; a changed optimizer/model implementation requires a fresh campaign.
+Historical manifests with borrowed histories cannot be submitted for fitting.
+Their files remain available for historical analysis.
+
+The existing full-uptake and rate campaigns each imported 84 MaxEnt histories
+in Example 2 and 168 in Example 3; their comparisons retain that limitation.
+The additive-linear campaigns contain no imported optimization histories.
+The earlier reuse procedures and counts documented below are historical and
+are superseded by this policy. This change does not alter checkpoint selection,
+losses, structural inputs, or existing results, and launches no production fits.
+
+Fresh production was subsequently submitted on 2026-10-23 at 12:13 UTC as
+`moprp-fresh-sidecars-20261023.service`. The persistent queue runs rate Example
+2 then 3, full uptake Example 2 then 3, and additive-linear-BV Example 2 then 3.
+Each Example 2 campaign has 588 newly fitted histories and each Example 3
+campaign has 1,176: 5,292 fresh histories in total, with zero imported histories.
+All arms use S=`1,5,10,50,100,500,1000`, h=`10,100,1000`, three replicates per
+split type, 5,000 native scalar steps, MSE fitting, and raw `MoPrP.weights`
+validation selection. Example 3 retains L1 penalties `0.5,1.0` and evaluation-only
+coordinate Sigma-MSE plots for each arm. Checkpoint selection is unchanged.
+
+Outputs stay under each example's fitting/analysis folders with the existing
+arm name followed by `_fresh_20261023`. Previous outputs remain in place.
+The queue uses ten workers on CPUs 0–19, one campaign at a time. Its script is
+`2_CrossValidation/fitting/jaxENT/run_moprp_fresh_sidecars.sh 20261023`; the first
+rate Example 2 campaign's `logs/queue_plan.json` records all six destinations
+and `logs/queue.log` records overall progress. Each campaign also writes its
+own `background_status.json` and `logs/background.log`. Restart with
+`systemctl --user restart moprp-fresh-sidecars-20261023.service`; only jobs from
+this campaign with matching frozen code may resume. All 28 focused tests,
+manifest/worker checks, Ruff, and shell syntax checks passed before submission.
+
+### All-peptide selection comparison (2026-10-24)
+
+`2_CrossValidation/analysis/rescore_moprp_all_peptide_selection.py` reselects the
+six fresh Example 2/3 campaigns using `mean(MoPrP.weights * residual^2)` on all
+12 canonical peptides and 15 timepoints. Each peptide is counted once, including
+where the original training and validation sets overlap. The same native
+forward model, saved checkpoint pool, and checkpoint-specific BV parameters
+are retained. Optimization histories are read only; no fitting is performed.
+
+Each source analysis folder has a sibling suffixed `_all_peptide_selection`.
+Original validation scores remain in their own columns; new columns are
+`all_peptide_mse` and `all_peptide_weighted_mse`. Selection of checkpoints, BV
+penalties, strengths and bandwidths uses the latter. The existing sweep/bar
+layouts and replicate aggregation are preserved, with all-peptide selection
+explicitly labelled. `selection_comparison.csv` and
+`selection_comparison_summary.csv` report recovery/ESS changes relative to the
+original validation-selected bars; `maxent_selection_comparison.csv` includes
+both ensembles. Example 3 also evaluates validation coordinate Sigma-MSE on
+the newly selected sweep points.
+
+The resumable analysis uses up to ten native read-only workers within one
+campaign at a time. Source tables and history fingerprints are checked, and
+original validation errors are replayed before accepting each score. Progress
+is in each sibling's `rescore_progress.json`; the rate Example 2 sibling's
+`logs/rescore_queue.log` records the overall queue.
+
+All six comparisons completed successfully: 285,877 saved candidates from
+5,292 histories, with 129 plots exported in PNG/SVG/PDF. All 33 focused tests
+passed. Validation scores and original candidate columns were replayed/checked;
+all-peptide selections improve or tie the all-peptide objective for every run
+and final bar. The 261 original source tables, audit files and PNG plots checked
+by SHA256 remained unchanged. All three BV arms also completed their 588-point
+coordinate Sigma-MSE evaluations with their own selected BV parameters.
+
 The ISO policy SI campaign uses full frame-wise uptake, sequence-cluster and
 spatial splits, and three replicates. All trajectories are fitted with MSE;
 solid and dashed curves compare ordinary MSE and closed-Sigma selection on the
@@ -65,6 +142,404 @@ selections or incomplete replicate groups. Maximum absolute native-MSE replay
 discrepancy is `1.86e-8`. All six figures have PNG, SVG, and PDF exports; the
 recovery sweep and construction heatmaps were visually checked. The focused
 test suite passed 35 tests after the conventions were restored.
+
+The subsequent k=20 comparison uses the existing L2-logPF symmetric-union
+neighbour construction for every OMC metric. Work Scale, RMSD, and PyRosetta
+provide their respective median-scaled Gaussian edge weights on that shared
+graph. Bandwidths are restricted to 0.001, 0.01, 0.1, and 1; strengths and split
+replicates retain the all-pairs grid. The campaign reuses all 126 MaxEnt
+references and fits 432 new OMC trajectories. Run the same driver with
+`--graph-k 20 --bandwidths 0.001,0.01,0.1,1`; outputs are under
+`artifacts/iso_policy_sidecars_knn20/`. The shared graph has 2,225 frames and
+32,978 canonical undirected edges. Existing fitting, candidate selection, and
+replicate plotting conventions are retained.
+
+The k=20 campaign completed 2026-10-08: all 558 histories (432 new OMC fits
+and 126 reused MaxEnt references) passed replay. Both selectors produced 1,116
+selections from 30,115 saved candidates, with no missing selections or
+incomplete replicate groups. Maximum absolute native-MSE replay discrepancy
+is `1.30e-8`. All 18 exports are present; recovery and ESS OMC line plots were
+visually checked. See the
+[k=20 report](../artifacts/iso_policy_sidecars_knn20/report.html).
+
+### MoPrP CrossValidation sidecars (scripts and smoke tests, 2026-10-13)
+
+`jaxent/examples/2_CrossValidation/fitting/jaxENT/run_moprp_policy_sidecars.py`
+uses the existing native MSE fitting entry point and the saved-state candidate
+enumerator. Selection is exclusively `mean(moprp.weights * residual²)` after
+the native residue-to-peptide mapping, with source peptide IDs and exact
+timepoints checked. BV parameters remain fixed and the forward model is
+`frame_uptake`. No inverse-variance, weight-sum normalization, or second
+selector is added.
+
+The three sidecars are AF2-MSAss versus AF2-Filtered MaxEnt, AF2-MSAss all-pairs
+OMC (Work Scale and periodic backbone dihedral RMSD), and the same OMC edge
+weights on shared k=20 L2-logPF symmetric-union neighbours. Bandwidths are
+0.001, 0.01, 0.1, and 1; the existing seven strengths are retained. Geometry
+uses the archived 101-residue coordinates matching the native feature
+topology, sequence, and frame count. Recovery retains the experiment's
+existing population targets and zero-target decoy support.
+
+Smoke command from the repository root:
+
+```bash
+.venv/bin/python jaxent/examples/2_CrossValidation/fitting/jaxENT/run_moprp_policy_sidecars.py --smoke --phase all --jobs 4
+```
+
+The smoke run passed all 36 native fits at 20 steps (one strength and one
+replicate per split type), replayed 147 saved candidates, and produced 36
+weighted selections and 18 PNG/SVG/PDF exports. Maximum absolute native-loss
+replay discrepancy was `2.24e-8`; 13 focused tests passed. Smoke figures are
+diagnostic outputs, not full recovery results. See the
+[smoke report](../jaxent/examples/2_CrossValidation/analysis/_moprp_policy_sidecars_smoke/report.html).
+
+Production preparation verified reuse of all 84 original MaxEnt histories.
+The full manifest contains 756 histories: those 84 references and 672 new OMC
+fits. The driver defaults to `--phase prepare`; fitting requires `--phase fit`
+or `--phase all`. Fit outputs
+use `2_CrossValidation/fitting/jaxENT/_moprp_policy_sidecars`; tables and plots
+use `2_CrossValidation/analysis/_moprp_policy_sidecars`, with `_smoke` variants
+for the short tests.
+
+Production was submitted on 2026-10-13 as the user service
+`moprp-policy-sidecars.service`, with 10 native fitting workers restricted to
+CPUs 0–19. The background controller runs one experiment at a time: first
+MaxEnt analysis using the verified references, then 336 all-pairs OMC fits
+and their analysis, then 336 k=20 fits and their analysis. Combined tables
+and figures are generated last. The service runs independently of the Codex
+session, retries failures with a bounded restart policy, and retains stage
+and per-fit completion records. A failed experiment never advances the queue.
+
+The controller is
+`2_CrossValidation/fitting/jaxENT/run_moprp_sidecars_background.py`; its
+`--status` option shows the current experiment and completed OMC counts.
+Persistent status and logs are `_moprp_policy_sidecars/background_status.json`
+and `_moprp_policy_sidecars/logs/background.log`. Stage reports are
+`report_maxent.html`, `report_all_pairs.html`, and `report_knn20.html` under
+the existing analysis output directory. Restart/resume the submitted service
+with `systemctl --user restart moprp-policy-sidecars.service`; completed stages
+and fits are reused. Sequential execution and interruption recovery tests
+passed along with the other focused checks (15 tests total).
+
+The initial production campaign completed all 756 histories, including 672
+native OMC fits, and generated the three recovery/ESS sidecars. On 2026-10-13,
+the same campaign was extended to bandwidths `10, 100, 1000`, giving the full
+grid `0.001, 0.01, 0.1, 1, 10, 100, 1000`. All 756 original specifications
+and their results are retained exactly, including the 84 verified MaxEnt
+references. The extension adds 504 OMC fits: 252 all-pairs, followed by 252
+k=20, for 1,260 histories in total. The existing service was resubmitted with
+10 workers; MaxEnt analysis is reused, and each OMC analysis and the combined
+figures will be regenerated after the additional fits finish. MSE fitting,
+direct `moprp.weights` validation selection, and shared L2-logPF k=20
+neighbours are unchanged. The bandwidth-extension and recovery checks passed
+with the other focused tests (16 tests total).
+
+The extended campaign completed all 1,260 histories on 2026-10-13 at
+19:35 UTC, with 72,158 saved candidates and a maximum native-loss replay
+discrepancy of `4.47e-8`. Final parameter-selected bar charts are generated by
+`2_CrossValidation/analysis/plot_moprp_policy_model_selection_bars.py` from
+the existing candidate table, without additional fitting. Each AF2-MSAss
+model is selected independently within each split replicate over saved
+states, all seven strengths, and all seven OMC bandwidths. The all-pairs and
+k=20 panels pool both split types, giving six selections per bar, with mean
+and sample SD. The selected rows, summary, and policy are saved under the
+existing analysis directory with prefix `all_pairs_knn20_parameter_selected`;
+recovery and ESS exports use the same prefix in its `figures` directory.
+
+### MoPrP CrossValidationBV sidecars (2026-10-14)
+
+`3_CrossValidationBV/fitting/jaxENT/run_moprp_bv_policy_sidecars.py` repeats
+the same full-uptake sidecars, jointly fitting frame weights and `bc/bh` with
+the original native MSE objective, optimizer settings and L1 BV penalties
+`0.5, 1.0`. The seven strengths and seven bandwidths above are retained.
+The production grid comprises 168 MaxEnt references and 1,176 OMC histories
+for each graph mode (2,520 histories in total). Existing native BV-fit
+MaxEnt histories are accepted only after checkpoint-specific replay.
+
+Selection uses direct `mean(moprp.weights * residual²)` over all saved
+trajectory/convergence/running-best checkpoints, with each checkpoint's own
+fitted BV parameters. Candidate deduplication includes the fitted parameters,
+step and frame weights. Native train/validation MSE is replayed at every
+candidate; protocol timepoints and temperature remain fixed. Geometry remains
+frozen at published coefficients `bc=0.35, bh=2.0`, using the verified existing
+Work Scale and periodic-dihedral RMSD distances and shared L2-logPF k20 graph.
+Experiment 3's feature and split files match Example 2; the original MoPrP
+protocol, observation weights, state targets and clustering are shared inputs.
+
+`3_CrossValidationBV/analysis/plot_moprp_bv_policy_sidecars.py` reuses the
+existing recovery/ESS plot layouts and replicate conventions. BV penalty is
+selected by weighted validation MSE within each split replicate at each sweep
+point, rather than pooled as additional replicates. Final all-pairs/k20 bars
+select strength, bandwidth and BV penalty within each split replicate and
+then aggregate both split types (six selections per production bar, mean and
+sample SD). CSVs retain the selected BV penalty, `bc/bh` and checkpoint.
+All outputs use Experiment 3's fitting/analysis `_moprp_policy_sidecars`
+directories; `_smoke` denotes the short diagnostic campaign.
+
+The existing background controller accepts `--runner` to select this runner,
+with its Example 2 defaults unchanged. Smoke and production use separate user
+services, ten workers, and the same sequential MaxEnt/all-pairs/k20 stages,
+completion markers and bounded restart policy. The smoke grid has 56 native
+20-step fits: one strength, one replicate per split type, both BV penalties
+and bandwidths `0.001, 1, 1000` for both OMC constructions and graphs. Focused
+grid, replay, parameter-aware candidate, penalty-selection and recovery tests
+passed (21 tests), together with Ruff checks.
+
+The complete smoke campaign passed all 56 fits, replayed 161 candidates and
+produced 24 PNG/SVG/PDF exports. Maximum absolute native-MSE replay discrepancy
+was `3.35e-8`. Fitted coefficients varied across the smoke checkpoints, and
+the final selections were independently checked against each model's full
+candidate pool. Production preparation verified all 168 original BV-fit
+MaxEnt histories for reuse. Production was submitted as
+`moprp-bv-policy-sidecars.service` with ten workers on CPUs 0–19, running
+MaxEnt analysis before 1,176 all-pairs and then 1,176 k20 native fits.
+Persistent status and logs are under Experiment 3's fitting
+`_moprp_policy_sidecars/background_status.json` and `logs/background.log`.
+Resume with `systemctl --user restart moprp-bv-policy-sidecars.service`.
+The smoke report is
+`3_CrossValidationBV/analysis/_moprp_policy_sidecars_smoke/report.html`;
+production stage reports and figures use the corresponding directory without
+the `_smoke` suffix.
+
+On 2026-10-18, weighted and ordinary validation MSE versus strength were
+exported from the same `selected_profiled.csv` sweep points used for recovery
+and ESS. Run the Experiment 3 plotting script with `--validation-only` to
+regenerate these plots without fitting or reselection. The six figures use
+prefixes `maxent`, `omc_all_pairs`, `omc_knn20` and suffixes
+`val_weighted_mse`, `val_mse`, with PNG/SVG/PDF exports in the existing
+`figures` directory. Validation-error axes use their data scale rather than
+the recovery/ESS percentage bounds. The existing replica traces, mean and SD
+are preserved.
+
+An independent replay of all 36 final selections (30 distinct checkpoints)
+confirmed that the CSV coefficients match their saved HDF5 `bc/bh` values and
+reproduce the weighted validation errors to a maximum discrepancy of
+`8.33e-17`. The audit is `final_selection_bv_parameter_replay_audit.csv` in
+the same analysis directory. For example, MSAss sequence split 001, MaxEnt
+S=10, BV L1=1, step 1622 uses `bc=0.168944`, `bh=2.093679`: weighted
+validation MSE is `0.312603`; evaluating those same frame weights with default
+BV coefficients would give `1.357307`. OMC geometry remains frozen as specified;
+uptake predictions and checkpoint selection use each checkpoint's fitted BV.
+
+Coordinate Sigma-MSE can also be plotted on the same selected sweep points
+using `3_CrossValidationBV/analysis/plot_moprp_bv_coordinate_sigma.py`.
+This is evaluation only: it leaves the saved fits and the existing raw-weighted
+checkpoint/BV-penalty selections unchanged. A separate covariance is computed
+from all 500 uniformly weighted archived frames of each ensemble, after C-alpha
+alignment. The residue covariance is projected with the actual full peptide map
+as `M @ C_residue @ M.T`; the full peptide covariance is inverted before taking
+each validation block, with validation precision trace normalized to its peptide
+count, matching the ISO convention. Neither ensemble required shrinkage or a
+numerical ridge. Covariance NPZs and source provenance are stored alongside the
+analysis tables as `coordinate_sigma_AF2_MSAss`, `coordinate_sigma_AF2_filtered`
+and `coordinate_sigma_sources.json`. Evaluated points and their summaries use
+the `selected_profiled_coordinate_sigma.csv` and
+`summary_profiled_coordinate_sigma.csv` files. The three validation-error
+figures retain the existing layouts, with suffix `val_coordinate_sigma_mse`.
+
+The MoPrP grids were revised on 2026-10-18: active OMC bandwidths are now
+`10, 100, 1000`, and both MaxEnt and OMC strength grids extend to
+`0.1, 1, 5, 10, 50, 100, 500, 1000`. The previous manifests are retained as
+`manifest_before_grid_revision_001.json`; excluded low-bandwidth fit files
+remain on disk. Retained specifications and verified reference pointers are
+unchanged. Example 2 retains 588 histories and adds 84 S=0.1 fits (12 MaxEnt,
+72 OMC), giving 672 active histories. Example 3 retains 1,176 and adds 168
+(24 MaxEnt, 144 OMC), giving 1,344 active histories. No existing fit needs to
+be repeated. Explicit `--revise-grid --phase prepare` supports the audited
+in-place revision; normal resumes use the frozen grid from the manifest.
+
+The strength-extension queue runs Example 2 to completion before Example 3,
+using ten workers and the existing sequential MaxEnt/all-pairs/k20 controller.
+Reports, curves and parameter-selected bars are regenerated from the active
+grid after fitting. Coordinate Sigma-MSE remains evaluation-only; its plots
+are refreshed after Example 3, reusing scores for unchanged selected checkpoints
+and evaluating only new sweep points. The queue script is in Example 2's
+existing fitting `_moprp_policy_sidecars/run_strength_extension.sh`; campaign
+logs and status remain in their existing locations.
+
+MoPrP production sweep plots subsequently use the display range `1 <= S < 100`,
+showing only `1, 5, 10, 50` in Examples 2 and 3, including validation and
+coordinate-Sigma evaluation curves. This changes only plotted rows and axes:
+the full S=0.1–1000 fitting grid, selection tables and final parameter-selection
+bar charts are retained. OMC bandwidths remain `10, 100, 1000`; ISO plotting is
+unaffected. Example 3's `--sweeps-only` option redraws existing sweep figures
+without changing selection tables or covariance evaluations.
+
+### MoPrP rate-uptake repeat (2026-10-18)
+
+Examples 2 and 3 also support `--frame-averaging-mode rate`. The rate repeat
+uses the full strength grid `1, 5, 10, 50, 100, 500, 1000`, excluding S=0.1,
+and OMC bandwidths `10, 100, 1000`. Production sweep plots retain the display
+range `1 <= S < 100`; model selection still includes all fitted strengths.
+Native scalar MSE fitting, raw `MoPrP.weights` validation selection, both split
+types and three replicates are unchanged. Example 3 carries each checkpoint's
+fitted BV coefficients into validation, with L1 penalties `0.5, 1.0` and
+`normalize_bv_reg=False`. Its coordinate Sigma-MSE curves remain evaluation-only.
+
+Outputs stay under each example's existing fitting and analysis directories,
+using `_moprp_policy_sidecars_rate` (`_rate_smoke` for smoke tests). Rate run IDs
+and manifests record the averaging mode explicitly. The rate predictor is used
+for both optimization and validation replay. Full-uptake manifests and completed
+fit configurations remain compatible with the default mode.
+
+Preparation verified 84 original rate MaxEnt histories for Example 2 and 168
+for Example 3. Replay of all their saved candidate states reproduced native
+validation losses within 2.98e-8 and 5.96e-8 respectively. Frozen graph geometry
+is reused from the full-uptake campaigns: Work Scale and dihedral RMSD, with
+all pairs or the same L2-logPF k=20 neighbours. Example 2 needs 504 new OMC
+fits (588 histories total); Example 3 needs 1,008 (1,176 total).
+
+The queue script is
+`2_CrossValidation/fitting/jaxENT/run_moprp_rate_sidecars.sh`. It runs all of
+Example 2 before Example 3, using ten workers and the existing resumable
+MaxEnt/all-pairs/k20 controller. Each campaign records `background_status.json`
+and `logs/background.log` in its fitting directory; the Example 2 fitting
+directory also holds `logs/queue.log`. Running the script with `--smoke` uses
+the prepared 20-step smoke campaigns instead.
+
+Both smoke campaigns passed: 28 native fits in Example 2 and 56 in Example 3,
+including graph variants, both split types, and both BV penalties. Maximum
+native-loss replay errors were 2.98e-8 and 1.49e-8. Example 3's 28 profiled
+coordinate Sigma-MSE evaluations also passed checkpoint-specific BV replay.
+The 19 focused unit tests and Ruff checks passed. Production was submitted
+at 11:55 UTC on 2026-10-18 as `moprp-rate-sidecars.service`, with ten workers
+on CPUs 0–19 and restart/resume enabled. Resume with
+`systemctl --user restart moprp-rate-sidecars.service`.
+
+The MoPrP sweep display range was subsequently extended to `1 <= S <= 1000`
+for Examples 2 and 3, in both rate and full-uptake plots. Recovery, ESS, ordinary
+and weighted validation MSE, and coordinate Sigma-MSE plots now include
+`1, 5, 10, 50, 100, 500, 1000`; S=0.1 stays hidden. This is a plot-only change
+using existing selected tables, without fitting, reselection, or covariance
+re-evaluation.
+
+### MoPrP additive-linear-BV sidecar arm (2026-10-18)
+
+The same Example 2/3 arm supports `--frame-averaging-mode linear_uptake`, using
+the existing additive interval-hazard BV model. It averages contacts across
+frames, accumulates positive interval hazards, and applies the survival
+transform. Both intrinsic rates and exposure times use the current MoPrP
+minute-based protocol (`min^-1`, `min`). All interval offsets stay at zero.
+Example 2 fixes the physical slopes at `bc=0.35`, `bh=2`; Example 3 fits only
+`raw_bv_bc` and `raw_bv_bh`, with the existing softplus parameterization and L1
+penalty on displacement from their starting raw values. The BV penalties remain
+`0.5, 1.0`, with `normalize_bv_reg=False`.
+
+This arm retains S=`1,5,10,50,100,500,1000`, h=`10,100,1000`, both split types,
+three replicates, native scalar MSE fitting, and direct raw `MoPrP.weights`
+validation selection across saved checkpoints. Work Scale/dihedral RMSD graph
+geometry and the common L2-logPF k20 neighbours are reused unchanged. Recovery,
+ESS and validation plots show S=1 through 1000. Coordinate Sigma-MSE remains
+evaluation-only on Example 3's weighted-selected checkpoints, using their fitted
+slopes.
+
+The historical corrected linear MaxEnt sources declare `s^-1`/`min`, whereas
+the current features contain `min^-1` rates. Their 252 histories fail the explicit
+unit compatibility check and are not reused. Production therefore contains
+588 new fits in Example 2 and 1,176 in Example 3. Reuse/selection also verifies
+that all interval offsets remain fixed, preventing silent changes to the model.
+
+Outputs use `_moprp_policy_sidecars_linear_bv` under the existing fitting and
+analysis directories of each example, with `_smoke` variants. The existing
+`2_CrossValidation/fitting/jaxENT/run_moprp_rate_sidecars.sh --linear-bv`
+queue runs Example 2 before Example 3, with ten workers; `--smoke` runs the
+prepared native 20-step checks. The existing controller forwards and freezes
+the linear mode through restarts and writes the usual status and log files.
+
+Both native smoke campaigns passed (28 fixed-BV fits and 56 fitted-BV fits).
+Maximum native-loss replay errors were 2.24e-8 and 3.73e-8; Example 3's 28
+coordinate Sigma-MSE evaluations also passed. Saved configurations and replay
+verify the linear mode, minute-based units, frozen interval offsets, and the
+two-slope training mask. All 23 focused sidecar/controller tests and 36 model
+and parameter-projection tests passed, along with Ruff and shell syntax checks.
+Production was submitted at 14:22 UTC on 2026-10-18 as
+`moprp-linear-bv-sidecars.service`, using ten workers on CPUs 0–19. It starts
+with Example 2's 84 MaxEnt fits and is recoverable with
+`systemctl --user restart moprp-linear-bv-sidecars.service`.
+
+## Recovery-gulf diagnosis and validated MoPrP recipe (2026-11-02 to 2026-11-04)
+
+Read-only investigation of why recovery across Examples 1--3 was large and
+inconsistent. Reports, scripts and key figures: `docs/recovery_gulf_20261103/`.
+No production fits were run; all numbers come from existing candidate pools or
+NumPy re-evaluations validated against the framework forward pass (<=3e-7).
+
+### Diagnosis
+
+1. Selection picked optimiser transients. `running_best` (chosen on unweighted
+   validation loss at every step, `jaxent/src/opt/chunk.py:352`) wins 95--99% of
+   sidecar selections; median selected step is 1--7. Gradients are pre-scaled by
+   the configured learning rate and passed to Adam with `learning_rate=1.0`
+   (`optimiser.py:131`), so the configured rate is inert and the first update
+   moves every frame logit by +-1 (ESS ~44%). That state is identical across S,
+   bandwidth and MaxEnt/OMC (both regularisers have zero gradient at uniform).
+   Step 0 (the prior) is absent from the full-uptake and linear pools. Removing
+   transients (no `running_best`, step >= 100) changes several headline
+   conclusions: the "corrected linear BV strongest in all four Ex3 cells" claim
+   reverses, the OMC lead in Ex2 full uptake disappears, MSAss-vs-Filtered flips
+   in three arms.
+2. The original "corrected linear BV" rows (2026-09-26, Examples 2--3) rest on a
+   units error: `optimise_ISO_TRI_BI_splits_maxENT_BV_Objective.py` declared
+   `kint_unit="s^-1"` with `time_unit="min"` on min^-1 rates (x60, -4.1 ln
+   protection). Fresh min^-1 runs give 15--25%. Those rows are unit-confounded.
+3. With published bc=0.35/bh=2.0 and frame_uptake averaging the MoPrP prior
+   under-predicts uptake (mean 0.25 vs 0.50; exp>pred in 99% of cells) and only
+   zero-target frames reach the observed uptake, so better fit = lower recovery
+   (within-replicate Spearman +0.7 to +0.99). Uniform prior recovery is 73.3%
+   (AF2_MSAss) / 80.8% (AF2_filtered); all-Folded caps at 87.9%.
+4. The peptide map divided by every trimmed residue including prolines and
+   residues absent from the feature topology (`sparse_map.py:173`), capping
+   11-24, 11-26, 32-45, 33-40 and 95-101 (A101 unfeaturised) below their
+   experimental normalisation. Fixed: `normalize_sparse_map_rows` option with a
+   proline-only gap check (default off; MoPrP runners default on), and new
+   features `_featurise_a101_k109` (A101 included, 109-construct rates,
+   contacts bit-identical to `_featurise` on residues 2--100).
+5. Train/validation peptides overlap in 4 of 6 MoPrP splits
+   (`split.py` re-admits peptides touching the trimmed region); no held-out test
+   set; 12 of 14 peptides used. ISO spatial replicates 0/1 share 96% of
+   validation. The ISO sidecar fits the first-party BV target (98% of prior MSE
+   reducible) whereas the original fits Bradshaw/PH (6.6%), which explains
+   99% vs 83%; ISO_TRI's ~62% ceiling is exactly the weight left on unassigned
+   frames.
+6. Mouse-PrP numbering is seq = mouse - 122 (construct 123--223); every
+   Moulick 2015 Table 1 segment except 133--143 is one of the 14 peptides
+   (205--212 = 83--90, dG_op 4.79 = global). `moprp.weights` are 1/sigma per
+   exPfact's README and are applied linearly in its cost; with n=3 replicates
+   the per-cell values need pooling/flooring (sigma floor 0.0586).
+
+### What makes recovery work (validated on ISO BI as control)
+
+- Forward model: BV lnPF + delta, delta = median(median.pfact>0) -
+  median(ensemble lnPF) = -3.11 (MSAss) / -3.17 (Filtered), lnPF floored at 0;
+  no least-squares bc/bh refit (bh is not identified: 0 on all cells, 0.3--5.4
+  depending on which pLDDT-selected peptides are included).
+- Averaging: rate (EX2 fast-interconversion). Under rate + delta the state-level
+  landscape has its optimum at Folded 96--99 / PUF1 1--3.5 / decoys 0
+  (recovery 94--95) for every fit score; under frame_uptake or unscaled BV it is
+  flat or inverted.
+- Prior: p0_i ∝ exp(-sum_s lambda_s o_{i,s}) with lambda_s solved so the
+  ensemble reproduces per-segment K_op = exp(-dG_op/RT) from Table 1. p0 alone:
+  96.4/2.8/0 (MSAss, 91.7%, ESS 84%) and 96.2/3.3/0.3 (Filtered, 96.1%, ESS 91%).
+  MSAss PUF2 is unreachable (alpha1-open frames are a subset of beta2-open
+  frames; Laplacian smoothing cannot break the nesting).
+- Objective: pooled-sigma chi^2 + KL(w||p0)/S, S spanning ESS 10--100%,
+  converged states only.
+- Selection rule D: fewest Sidak flags on held-out contiguous-block z, ties
+  toward p0, then argmin of F = 1/2 sum z^2 + KL(w||p0); ESS >= 50% acceptance
+  check on the pick (not a candidate filter: the true ISO weights have ESS 28%).
+  Passes ISO BI at sigma 0.01/0.02 (98%); MoPrP 93.1 +/- 1.2 (MSAss),
+  94.9 +/- 3.1 (Filtered). Rule A alone fails ISO at sigma 0.02; the 1-SE rule
+  always returns p0 on MoPrP; argmin chi^2 is equivalent to the free energy here.
+- Two-sided variance (self-tuning kNN kernel in L2-logPF, union k=20, alpha=1/2;
+  N_eff ~1.6 MSAss / 5.5 Filtered / 8.6 ISO BI) is a diagnostic only: diagonal z
+  labels flags as ensemble-uncertain (32-45, 33-40 vanish) vs BV model error
+  (60-74, 83-90, 11-26, 27-31 persist). The full Mahalanobis form with C_walk at
+  uniform weights fails ISO (it forgives the open/closed mode). OMC w^T L w terms
+  lower recovery; gamma = 0.
+
+Not yet implemented in production: the KL-reference path (p0), the delta-shift
+model config, rule-D selection, contiguous disjoint splits, Adam step < 1 and
+removal of `running_best` from the candidate pool.
 
 ## Conventions
 

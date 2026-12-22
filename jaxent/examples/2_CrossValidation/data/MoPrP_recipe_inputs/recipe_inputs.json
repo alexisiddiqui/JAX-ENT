@@ -1,0 +1,74 @@
+{
+  "delta_source": "pop/p1_models.json '<ens>|shift_clamp0|matched' delta",
+  "description": "MoPrP recipe inputs: BV shift delta (k_int * exp(-delta)) and the dG-derived MaxEnt reference p0 (log space) per ensemble, exported from the recovery-gulf study.",
+  "ensembles": {
+    "AF2_MSAss": {
+      "delta": -3.1080350931964245,
+      "n_frames": 500,
+      "p0_ESS": 0.838921187571317,
+      "p0_achieved": [
+        0.0361445967266035,
+        0.008480120687690941,
+        0.008480120687690941,
+        0.007271795739626425
+      ],
+      "p0_constraints": [
+        "127-132",
+        "133-148+149-153",
+        "154-167+155-162",
+        "182-196+197-204+197-206+205-212+217-223"
+      ],
+      "p0_dropped": [],
+      "p0_lambda": [
+        -1.842210187329196,
+        305470.38237595634,
+        -305471.33005169756,
+        1.0409964054311402
+      ],
+      "p0_n_zero": 12,
+      "p0_recovery": 91.66360663349704,
+      "p0_targets": [
+        0.03614457831325301,
+        0.011534824515901956,
+        0.005425407391616928,
+        0.007271806151652599
+      ],
+      "uniform_recovery": 73.31644096564128
+    },
+    "AF2_filtered": {
+      "delta": -3.1739887908554074,
+      "n_frames": 500,
+      "p0_ESS": 0.907520772188681,
+      "p0_achieved": [
+        0.036144593465328036,
+        0.005425410300443113
+      ],
+      "p0_constraints": [
+        "127-132",
+        "154-167+155-162"
+      ],
+      "p0_dropped": [
+        "133-148+149-153+182-196+197-204+197-206+205-212+217-223"
+      ],
+      "p0_lambda": [
+        -1.5151855341050848,
+        -0.29077614802744456
+      ],
+      "p0_n_zero": 0,
+      "p0_recovery": 96.0745480987,
+      "p0_targets": [
+        0.03614457831325301,
+        0.005425407391616928
+      ],
+      "uniform_recovery": 80.83870787325746
+    }
+  },
+  "exported_utc": "2026-11-17T21:06:43.131522+00:00",
+  "p0_source": "selgci/q0_common.moprp_p0(ens): dg T2 'A|S11|exact' MaxEnt reference",
+  "study_dir": "artifacts/recovery_gulf_20261103",
+  "study_sha256": {
+    "dg/d2_indicators.npz": "e562a6bdc4b3e4253b8334d10b69b2f7dd168d757894da5e80ca35968780c140",
+    "pop/p1_models.json": "323bbd37b38bacc0f623e9d8a064a10a16a78c2673c08048bc4414f969c7706d",
+    "selgci/q0_common.py": "317589168018c934dc249b1d96e66b268cc74766f6203a1c9024f4611f99e3a0"
+  }
+}

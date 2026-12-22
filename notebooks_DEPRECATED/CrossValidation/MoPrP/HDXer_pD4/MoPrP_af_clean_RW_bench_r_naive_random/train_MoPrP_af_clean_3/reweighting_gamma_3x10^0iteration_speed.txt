@@ -1,1 +1,0 @@
-Average iteration speed: 1832.68 iterations/sec

@@ -5,7 +5,45 @@ and the topology from jaxent/examples/4_aSyn/data/_cluster_aSyn/data/topology.js
 
 outputs jaxent/examples/4_aSyn/data/_aSyn/aSyn_PF.csv over all conditions
 and a jaxENT BV protection features object for each condition, matching the topology.json provided
+
+Units: the observed rates (k_obs) in the source spreadsheet (ac2c03183_si_002.xlsx) are headed
+"(s-1)" but are per millisecond: on the bradykinin sheet S5 (explicit "Labelling time (ms)") the
+listed rate reproduces the uptake curve per ms (rmse 0.1 Da) and not per s (rmse 2.4 Da); the
+S11 peptide fits in fitting/run_asyn_uptake_sidecars.py agree (k_fit / (1000 x reported) ~ 1 for
+29/30 peptides).  k_obs is therefore multiplied by 1000 here (per-ms -> s^-1; accepted
+2026-11-07, see docs/HANDOFF_20261107.md), intrinsic rates are computed in s^-1 at 293 K and
+the condition pD (taken equal to the measured pH, no +0.4 correction). PF = k_int / k_obs;
+outputs store ln PF.  Since 2026-11-12: k_obs is un-normalised (bradykinin) for every condition and
+k_int is multiplied by the per-buffer bradykinin factor c (see constants below); per-residue
+sigma(ln PF) = SD/k_obs is written to _aSyn/aSyn_PF_sigma.csv.  History: until 2026-11-05 k_obs was also divided by 60 (ln 60 inflation);
+until 2026-11-07 the per-ms unit was taken as s^-1 (ln 1000 inflation).  Outputs produced under
+the old conventions are archived in _aSyn/_pre_units_fix/ (May) and _aSyn/_pre_ms_units_20261105/.
 """
+from pathlib import Path
+
+KOBS_PER_MS_TO_PER_S = 1000.0
+
+# Bradykinin normalisation of k_obs (undone for every condition, user decisions 2026-11-12).
+# The spreadsheet rates are k_reported = k_raw * k_brady(Tris)/k_brady(cond) (sheet "Figure S5-middle
+# panel", stretched-exponential bradykinin fits): Extracellular 1.1791, Intracellular 1.7217,
+# Lysosomal 250.15.  The raw S11 uptake curves are not normalised; the forward check
+# (analysis/forward_check_provided_pf.py) reproduces them best with the normalisation removed
+# (Intracellular RMSE 0.111 -> 0.052), and for Lysosomal one shared time grid reproduces all 70 curves
+# only with k_raw = 1000 * k_reported / 250.15 s^-1 (grid lands on the 10/30/300 s ms2min points).
+# Previous outputs: _aSyn/_pre_lyso_brady_20261112/ (Lysosomal undone only: _pre_brady_kint_20261112/).
+_BRADY_TRIS = 6.2302031387375598e-3
+KOBS_BRADYKININ_UNDO = {
+    "Extracellular": _BRADY_TRIS / 5.2838394496802802e-3,
+    "Intracellular": _BRADY_TRIS / 3.6185668785825601e-3,
+    "Lysosomal": _BRADY_TRIS / 2.49062555700462e-5,
+}
+
+# Per-buffer intrinsic-rate correction k_int = c * k_HDXrate, c fitted on the bradykinin control
+# (data/calibrate_kint_bradykinin.py -> _aSyn/kint_bradykinin_correction.json; Tris 2.86,
+# Extracellular 2.85, Intracellular 4.48, Lysosomal = Tris factor, assumed: its bradykinin curve is
+# saturated at the first point).  HDXrate does not model ionic strength / divalent ions / citrate.
+KINT_CORRECTION_JSON = Path(__file__).resolve().parent / "_aSyn" / "kint_bradykinin_correction.json"
+
 
 import argparse
 import json
@@ -133,8 +171,8 @@ def plot_hdx_metrics(plot_data_list, output_dir, topology_resids=None):
     fig, axes = plt.subplots(3, 1, figsize=(12, 10), sharex=True)
     
     metrics = [
-        ("k_obs", r"$k_{obs}$ ($min^{-1}$)", "Observed Rates"),
-        ("k_int", r"$k_{int}$ ($min^{-1}$)", "Intrinsic Rates"),
+        ("k_obs", r"$k_{obs}$ ($s^{-1}$)", "Observed Rates"),
+        ("k_int", r"$k_{int}$ ($s^{-1}$)", "Intrinsic Rates"),
         ("log_PF", r"$\log(Pf)$", "Protection Factors")
     ]
     
@@ -220,6 +258,9 @@ def main():
     df_kobs = pd.read_csv(kobs_csv, skiprows=1)
 
     conditions = [col for col in df_kobs.columns if col != "Amino acid residues"]
+    df_sd = pd.read_csv(kobs_csv.with_name("aSyn_k_obs_SD.csv"), skiprows=1)
+    kint_correction = json.loads(KINT_CORRECTION_JSON.read_text())["conditions"]
+    sigma_rows = []
     logging.info(f"Conditions found: {conditions}")
 
     # Prepare DataFrame for Protection Factors
@@ -241,7 +282,11 @@ def main():
         logging.info(f"Using pD = {pD} for condition '{condition}'")
         
         # Calculate intrinsic rates for this condition's pH/pD
-        kint_dict = calculate_HDXrate(protein_residues, temperature=293.0, pD=pD)
+        kint_dict = calculate_HDXrate(protein_residues, temperature=293.0, pD=pD, unit="s^-1")
+        safe = condition.strip().replace(" ", "_")
+        c_kint = float(kint_correction[safe]["c"])
+        kint_dict = {res: rate * c_kint for res, rate in kint_dict.items()}
+        logging.info(f"k_int correction c = {c_kint:.4f} (bradykinin) for '{condition}'")
         
         # Map intrinsic rates - kint_dict maps mda.Residue -> rate
         topo_k_ints = {}
@@ -257,8 +302,14 @@ def main():
 
         for i, row in df_kobs.iterrows():
             resid = int(row["Amino acid residues"])
-            k_obs = row[condition] / 60   # Convert from s^-1 to min^-1
-            
+            # Spreadsheet rates are per ms despite the "(s-1)" header (see module docstring);
+            # intrinsic rates are in s^-1.  Until 2026-11-05 this line divided by 60 and until
+            # 2026-11-07 it applied no unit conversion.
+            k_obs = float(row[condition]) * KOBS_PER_MS_TO_PER_S / KOBS_BRADYKININ_UNDO.get(condition, 1.0)
+            k_sd = float(df_sd.loc[df_sd["Amino acid residues"] == row["Amino acid residues"], condition].iloc[0])
+            sigma_rows.append({"residue": int(row["Amino acid residues"]), "condition": safe,
+                               "sigma_lnPF": (k_sd / float(row[condition])) if float(row[condition]) > 0 else np.nan})
+
             pf = np.nan
             k_int = np.nan
             if resid in resid_to_topo:
@@ -320,6 +371,10 @@ def main():
     with open(pf_csv_path, "w") as f:
         f.write("Amino acid residues,Protection Factors,,,\n")
     df_pf.to_csv(pf_csv_path, mode="a", index=False)
+
+    sigma_csv = output_dir / "aSyn_PF_sigma.csv"
+    pd.DataFrame(sigma_rows).pivot(index="residue", columns="condition", values="sigma_lnPF").to_csv(sigma_csv)
+    logging.info(f"Saved per-residue sigma(ln PF) = SD/k_obs to {sigma_csv}")
 
     # Generate the requested visualizations
     logging.info("Generating comparison plots...")

@@ -36,6 +36,8 @@ python optimise_aSyn_conditions_BV.py \\
 """
 
 import argparse
+import dataclasses
+import json
 import os
 import time
 from datetime import datetime
@@ -43,6 +45,7 @@ from typing import List, Literal
 
 import jax
 import jax.numpy as jnp
+import numpy as np
 
 os.environ["XLA_PYTHON_CLIENT_PREALLOCATE"] = "false"
 
@@ -56,7 +59,9 @@ from jaxent.src.interfaces.simulation import Simulation_Parameters
 from jaxent.src.models.config import BV_model_Config
 from jaxent.src.models.core import Simulation
 from jaxent.src.models.HDX.BV.features import BV_input_features
+from jaxent.src.custom_types.key import m_key
 from jaxent.src.models.HDX.BV.forwardmodel import BV_model
+from jaxent.src.models.HDX.BV.parameters import BV_offset_Model_Parameters
 from jaxent.src.utils.jit_fn import jit_Guard
 
 from jaxent.examples.common.optimization import run_optimization
@@ -67,6 +72,8 @@ CONDITIONS = ["Tris_only", "Extracellular", "Intracellular", "Lysosomal"]
 
 LOSS_NAME_MAP = {
     "MSE": "hdx_pf_l2_loss",
+    # precision-weighted (measured sigma) residue-PF loss; needs --precision-name
+    "SigmaMSE": "hdx_pf_sigma_l2_loss",
 }
 
 
@@ -121,6 +128,11 @@ def run_conditions_sweep(
     model_parameters_lr_scale: float = 1.0,
     features_dir: str = None,
     execution_mode: Literal["compiled", "python"] = "compiled",
+    freeze_frame_weights: bool = False,
+    fixed_bv_params: dict | None = None,
+    regulariser: str = "convexKL",
+    inner_step_size: float = 1.0,
+    precision_name: str | None = None,
 ) -> dict:
     """
     Run optimization sweep across maxent and BV regularization values for one condition.
@@ -237,6 +249,13 @@ def run_conditions_sweep(
     prior_dataset = ExpD_Dataloader(data=prior_HDX)
     prior_dataset.create_datasets(features=features, feature_topology=feature_top)
 
+    # Fixed ln PF offset (stage-1 ``log_pf_offset`` = delta, calibrate_bv_scale_aSyn.py --approach offset):
+    # one global rate-offset group on the residue-PF forward pass, log_k_offsets = [-delta] (ln PF + delta).
+    use_offset = fixed_bv_params is not None and any(
+        "log_pf_offset" in fx for arm in fixed_bv_params[condition].values() for fx in arm.values())
+    if use_offset:
+        bv_model.forward[m_key("HDX_resPF")].set_rate_offset_groups(np.ones((len(feature_top), 1)))
+
     for split_type in split_types:
         print(f"\nProcessing split type: {split_type}")
 
@@ -248,6 +267,13 @@ def run_conditions_sweep(
 
         output_dir = os.path.join(output_base_dir, split_type)
         os.makedirs(output_dir, exist_ok=True)
+        cov_matrix = None
+        if precision_name is not None:
+            # diagonal precision indexed by fragment_index (make_filtered_splits_aSyn.py)
+            cov_matrix = jnp.asarray(np.load(os.path.join(datasplit_dir, condition, split_type, precision_name))["precision"])
+            print(f"  precision matrix {precision_name}: {cov_matrix.shape}")
+        elif LOSS_NAME_MAP[loss_name] == "hdx_pf_sigma_l2_loss":
+            raise ValueError("SigmaMSE needs --precision-name")
 
         for split_idx, (train_data, val_data) in enumerate(splits):
             print(f"  Processing split {split_idx:03d}")
@@ -259,14 +285,37 @@ def run_conditions_sweep(
                         f"{condition}_{loss_name}_{split_type}_split{split_idx:03d}"
                         f"_maxent{maxent_value:.1f}_bvreg{bv_reg_value:.1f}_bvregfn{bv_reg_name}"
                     )
+                    run_model_parameters = model_parameters
+                    if fixed_bv_params is not None:
+                        # Stage-2 mode: BV parameters pinned to externally fitted values (per condition,
+                        # bv_reg arm and split), frame weights optimised, no BV regulariser.
+                        fx = fixed_bv_params[condition][f"{bv_reg_value:g}"][f"{split_idx:03d}"]
+                        run_model_parameters = dataclasses.replace(
+                            model_parameters,
+                            bv_bc=jnp.asarray([float(fx["bv_bc"])]),
+                            bv_bh=jnp.asarray([float(fx["bv_bh"])]),
+                        )
+                        if use_offset:
+                            run_model_parameters = BV_offset_Model_Parameters(
+                                bv_bc=run_model_parameters.bv_bc, bv_bh=run_model_parameters.bv_bh,
+                                log_k_offsets=jnp.asarray([-float(fx["log_pf_offset"])]),
+                                temperature=run_model_parameters.temperature,
+                                timepoints=run_model_parameters.timepoints,
+                            )
+                        print(f"    fixed BV params: bc={fx['bv_bc']:.4f} bh={fx['bv_bh']:.4f}"
+                              + (f" ln PF offset={fx['log_pf_offset']:.4f}" if use_offset else ""))
                     print(f"    Running maxent={maxent_value:.1f}, bv_reg={bv_reg_value:.1f}: {run_name}")
                     run_start_time = time.time()
 
                     try:
                         loss_config = LossConfig(
-                            optimize_bv_params=True,
+                            optimize_bv_params=fixed_bv_params is None,
+                            optimize_frame_weights=not freeze_frame_weights,
                             primary_loss=LOSS_NAME_MAP[loss_name],
-                            regularization_losses=[{"name": f"model_params_{bv_reg_name}_loss"}],
+                            regularization_losses=(
+                                [] if fixed_bv_params is not None
+                                else [{"name": f"model_params_{bv_reg_name}_loss"}]
+                            ),
                             bv_reg_scaling=bv_reg_value,
                             maxent_scaling=maxent_value,
                             normalize_bv_reg=False,
@@ -279,7 +328,18 @@ def run_conditions_sweep(
                             convergence_rates=convergence_rates,
                             model_parameters_lr_scale=model_parameters_lr_scale,
                             optimizer="adam",
+                            inner_step_size=inner_step_size,
                         )
+                        extra = {}
+                        if regulariser == "reverseKL":
+                            # KL(w || uniform) in the MaxEnt slot, coefficient 1/maxent (as the uptake runner)
+                            from jaxent.examples.common.losses import maxent_reverse_KL_logp0_loss
+                            log_p0 = jnp.full((n_frames,), -np.log(n_frames), dtype=jnp.float32)
+                            extra["frame_regularizer"] = ("maxent_reverse_KL_logp0_loss",
+                                                          maxent_reverse_KL_logp0_loss, log_p0,
+                                                          1.0 / maxent_value)
+                        elif regulariser != "convexKL":
+                            raise ValueError(f"unknown regulariser {regulariser!r}")
 
                         run_optimization(
                             train_data=train_data,
@@ -287,15 +347,16 @@ def run_conditions_sweep(
                             prior_data=prior_dataset,
                             features=features,
                             forward_model=bv_model,
-                            model_parameters=model_parameters,
+                            model_parameters=run_model_parameters,
                             feature_top=feature_top,
                             convergence=convergence_rates,
                             loss_config=loss_config,
                             opt_config=opt_config,
                             name=run_name,
                             output_dir=output_dir,
-                            cov_matrix=None,
+                            cov_matrix=cov_matrix,
                             execution_mode=execution_mode,
+                            **extra,
                         )
 
                         run_elapsed = time.time() - run_start_time
@@ -366,6 +427,11 @@ def run_all_conditions(
     model_parameters_lr_scale: float = 1.0,
     features_dir: str = None,
     execution_mode: Literal["compiled", "python"] = "compiled",
+    freeze_frame_weights: bool = False,
+    fixed_bv_params: dict | None = None,
+    regulariser: str = "convexKL",
+    inner_step_size: float = 1.0,
+    precision_name: str | None = None,
 ) -> List[dict]:
     """Run sweep for all conditions with MSE loss."""
     loss_names = ["MSE"]
@@ -403,6 +469,11 @@ def run_all_conditions(
                 model_parameters_lr_scale=model_parameters_lr_scale,
                 features_dir=features_dir,
                 execution_mode=execution_mode,
+                freeze_frame_weights=freeze_frame_weights,
+                fixed_bv_params=fixed_bv_params,
+                regulariser=regulariser,
+                inner_step_size=inner_step_size,
+                precision_name=precision_name,
             )
             all_results.append(result)
             print(f"Completed: {condition}-{loss_name}")
@@ -456,7 +527,7 @@ def main():
     parser.add_argument(
         "--loss-function",
         type=str,
-        choices=["MSE"],
+        choices=["MSE", "SigmaMSE"],
         default="MSE",
         help="Loss function to use (default: MSE).",
     )
@@ -553,11 +624,62 @@ def main():
              "Overrides features_dir from config.yaml.",
     )
 
+    parser.add_argument(
+        "--freeze-frame-weights",
+        action="store_true",
+        help="Optimise the BV parameters only; frame weights stay uniform (parameter calibration stage).",
+    )
+    parser.add_argument(
+        "--fixed-bv-params",
+        type=str,
+        default=None,
+        help="JSON {condition: {bv_reg: {split: {bv_bc, bv_bh}}}}: pin the BV parameters to these values, "
+             "optimise frame weights only, drop the BV regulariser (second stage).",
+    )
+
+    parser.add_argument(
+        "--regulariser",
+        choices=("convexKL", "reverseKL"),
+        default="convexKL",
+        help="Frame regulariser: convexKL = pipeline default maxent_convexKL_loss (weight 1/maxent); "
+             "reverseKL = KL(w||uniform) via maxent_reverse_KL_logp0_loss (weight 1/maxent).",
+    )
+    parser.add_argument(
+        "--inner-step-size",
+        type=float,
+        default=1.0,
+        help="Base-optimiser (Adam) step size (OptimizationConfig.inner_step_size); 1.0 = historical.",
+    )
+    parser.add_argument(
+        "--precision-name",
+        type=str,
+        default=None,
+        help="File in _datasplits/<cond>/<split_type>/ holding a 'precision' matrix indexed by fragment_index "
+             "(used as the loader covariance_matrix, e.g. precision_measured.npz with --loss-function SigmaMSE).",
+    )
+    parser.add_argument(
+        "--maxent-values",
+        type=str,
+        default=None,
+        help="Comma-separated float list of maxent strengths; overrides --maxent-range.",
+    )
+
     args = parser.parse_args()
+    fixed_bv_params = None
+    if args.fixed_bv_params:
+        with open(args.fixed_bv_params) as fh:
+            fixed_bv_params = json.load(fh)
+    if args.freeze_frame_weights and fixed_bv_params is not None:
+        parser.error("--freeze-frame-weights and --fixed-bv-params are mutually exclusive")
 
     try:
-        start_val, end_val = map(int, args.maxent_range.split(","))
-        maxent_values = list(range(start_val, end_val + 1))
+        if args.maxent_values:
+            maxent_values = [float(v) for v in args.maxent_values.split(",")]
+            if len({f"{v:.1f}" for v in maxent_values}) != len(maxent_values):
+                parser.error("--maxent-values must differ at one decimal (run names use maxent{v:.1f})")
+        else:
+            start_val, end_val = map(int, args.maxent_range.split(","))
+            maxent_values = list(range(start_val, end_val + 1))
     except ValueError:
         raise ValueError("maxent-range must be 'start,end' integers (e.g. '1,10')")
     if not maxent_values or any(value <= 0 for value in maxent_values):
@@ -602,6 +724,11 @@ def main():
             model_parameters_lr_scale=args.model_parameters_lr_scale,
             features_dir=args.features_dir,
             execution_mode=args.execution_mode,
+            freeze_frame_weights=args.freeze_frame_weights,
+            fixed_bv_params=fixed_bv_params,
+            regulariser=args.regulariser,
+            inner_step_size=args.inner_step_size,
+            precision_name=args.precision_name,
         )
 
     else:
@@ -619,6 +746,11 @@ def main():
             model_parameters_lr_scale=args.model_parameters_lr_scale,
             features_dir=args.features_dir,
             execution_mode=args.execution_mode,
+            freeze_frame_weights=args.freeze_frame_weights,
+            fixed_bv_params=fixed_bv_params,
+            regulariser=args.regulariser,
+            inner_step_size=args.inner_step_size,
+            precision_name=args.precision_name,
         )
 
     if args.output_dir:

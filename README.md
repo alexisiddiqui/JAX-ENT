@@ -1,5 +1,5 @@
 # jaxENT
-### Version: Alpha 0.5.2
+### Version: 0.6.0
 This project is in active development, however the core API is now in place and thoroughly tested, and we are working on improving the usability and performance of the package.
 
 Initial release expected in the next few months. Want to stay up to date? Questions/Comments/Suggestions? Use our google form below to help drive the development of this tool.
@@ -54,8 +54,7 @@ Please ensure that JAX is correctly installed with CUDA/ROCm if desired, followi
 
 Tests can be found in jaxent/tests. 
 Some of these tests require the test files found in jaxent/tests/inst.zip - this needs to be extracted to jaxent/tests/inst/ - a search and replace is then performed to correct the suffix before 'JAX-ENT'.
-Tests also require the test or dev branch (for pytest).
-A setup_test.sh script is provided but this should be handled by the tests now.
+Install the test dependencies with `uv sync --group test` (or `pip install pytest`).
 
 ```bash
 uv venv
@@ -86,9 +85,21 @@ While PyMOL is not required for the featurisation and optimisation steps, it is 
 
 ### Examples:
 
-All experiments presented in the paper can be found in the examples folder. These are designed to provide understanding of the exposed API to integrate into more complex workflows.
+The experiments presented in the thesis chapter are in `jaxent/examples/`, each with a `REPRODUCE.md` (environment,
+data bundles, pipeline) and an `e2e.sh` (smoke test plus full campaign). See [jaxent/examples/README.md](jaxent/examples/README.md).
 
-On a modern laptop these examples should take 20-60 minutes each on the CPU, GPUs not yet tested.
+| Example | Experiment |
+|---|---|
+| `1_IsoValidation_OMass` | TeaA synthetic population recovery |
+| `2_CrossValidation` | MoPrP uptake and opening restraints |
+| `4_aSyn` | α-synuclein conditions and sampling |
+| `predict_traj` | trajectory prediction entry points |
+
+Older experiments (ATLAS_BV, 3_CrossValidationBV, 5_SAXS, combined_fixed_effects, the policy-sidecar and OMC
+hierarchical analyses, and the deprecated notebooks) are not part of this release. They are preserved, runnable as they
+were, on the `archive` branch (tag `archive-2026-12-21`).
+
+A smoke test takes a few minutes on a CPU; the full campaigns are HPC-scale (hours with 10 parallel jobs).
 
 For users looking to just perform integration of physics-simulation ensembles we would recommend using the CLI methods.
 

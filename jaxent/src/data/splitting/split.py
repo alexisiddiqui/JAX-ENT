@@ -1,6 +1,6 @@
 import copy
 import random
-from collections.abc import Sequence
+from collections.abc import Callable, Hashable, Sequence
 
 from beartype.typing import Optional
 from MDAnalysis import Universe
@@ -64,6 +64,43 @@ def filter_common_residues(
         raise ValueError("Filtered dataset is empty. No common residues found.")
 
     return new_data
+
+
+def overlap_groups(
+    dataset: Sequence[ExpD_Datapoint], check_trim: bool = True
+) -> Callable[[ExpD_Datapoint], Hashable]:
+    """Group key for ``DataSplitter.sequence_cluster_stratified_split(groups=...)``: overlap-connected components.
+
+    Two datapoints are linked when their (active, if ``check_trim``) residues on the same chain intersect; a group is
+    a connected component of that graph.  Assigning whole groups (with ``peptide_disjoint=True``) gives train and val
+    sets that share no residue, at the cost of coarse groups when peptides overlap densely.
+
+    The returned callable maps a datapoint to its component label (the smallest dataset index in the component); it
+    identifies datapoints by chain and active residues, so copies of the same datapoint map to the same group.
+    Raises ``KeyError`` for a datapoint whose residues were not in ``dataset``.
+    """
+    def key(dp):
+        if dp.top is None:
+            raise ValueError("overlap_groups needs datapoints with a topology")
+        return dp.top.chain, tuple(sorted(dp.top._get_active_residues(check_trim)))
+
+    keys = [key(dp) for dp in dataset]
+    parent = list(range(len(keys)))
+
+    def find(i):
+        while parent[i] != i:
+            parent[i] = parent[parent[i]]
+            i = parent[i]
+        return i
+
+    residue_sets = [set(k[1]) for k in keys]
+    for i in range(len(keys)):
+        for j in range(i):
+            if keys[i][0] == keys[j][0] and residue_sets[i] & residue_sets[j]:
+                ri, rj = find(i), find(j)
+                parent[max(ri, rj)] = min(ri, rj)
+    label = {k: find(i) for i, k in enumerate(keys)}
+    return lambda dp: label[key(dp)]
 
 
 class DataSplitter:
@@ -1557,3 +1594,245 @@ class DataSplitter:
             print(f"Incrementing random seed to {self.random_seed}")
             random.seed(self.random_seed)
             return self.stratified_deterministic_split(remove_overlap=remove_overlap)
+
+    @staticmethod
+    def _datapoint_value(datapoint: ExpD_Datapoint) -> float:
+        """Mean target value of a datapoint (y_true, else target, else features); as stratified_deterministic_split."""
+        import numpy as np
+
+        for attr in ("y_true", "target"):
+            v = getattr(datapoint, attr, None)
+            if v is not None:
+                v = np.asarray(v, dtype=float).reshape(-1)
+                return float(v.mean()) if v.size else 0.0
+        if hasattr(datapoint, "extract_features"):
+            f = np.asarray(datapoint.extract_features(), dtype=float).reshape(-1)
+            return float(f.mean()) if f.size else 0.0
+        return float(hash(str(datapoint.top)) % 1000)
+
+    def sequence_cluster_stratified_split(
+        self,
+        n_clusters: int = 3,
+        remove_overlap: bool = False,
+        groups: Optional[Callable[[ExpD_Datapoint], Hashable]] = None,
+        peptide_disjoint: bool = False,
+        strata: str = "alternating",
+    ) -> tuple[list[ExpD_Datapoint], list[ExpD_Datapoint]]:
+        """
+        Sequence-cluster, then stratified-deterministic split within each cluster.
+
+        Combines sequence_cluster_split (k-means on start/end positions) with the alternating rule of
+        stratified_deterministic_split, so that every sequence region contributes to both train and val
+        at several protection (target) levels.
+
+        Process:
+        0. Optional: Remove highly redundant fragments by centrality sampling
+        1. Group datapoints: ``groups(datapoint)`` gives a group key (default: each datapoint is its own
+           group).  Use this to keep units that share one measurement together, e.g. residue protection
+           factors derived from one peptide segment.  A group is assigned to train or val as a whole.
+        2. Per group: start/end = min/max active residue over its members, value = mean member target value
+        3. k-means (n_clusters, low k; random_state = random_seed) on group [start, end]
+        4. random.seed(random_seed); for each cluster, in sequence order:
+             sort its groups by value; n_strata = random.randint(2, max(2, n_groups // 5)) (capped at
+             n_groups); equal-ish strata; first stratum -> train or val by random.choice; alternate
+           (one random stream through the clusters; a single-group cluster goes to train/val by random.choice)
+           With ``strata="pairs"`` instead: sorted groups are paired with their uptake neighbour (0-1, 2-3, ...)
+           and each pair sends one member to train and the other to val by random.choice; an odd last group
+           goes to train/val by random.choice.  Every cluster then has train and val groups across its whole value
+           range (with few groups per cluster "alternating" degenerates to n_strata = 2, i.e. a cut at the
+           cluster's median value).  ``n_clusters=1`` with ``strata="pairs"`` is a plain stratified split that
+           ignores sequence position.
+        5. Merge topologies, optionally remove overlaps, filter dataset and validate (retry with seed + 1).
+           With ``peptide_disjoint=True`` the step-4 assignment is returned as is (dataset order): every
+           datapoint is in exactly one set.  The default re-selects every datapoint that touches the merged
+           train / val residue region, so overlapping peptides can land in BOTH sets (residue-level data
+           cannot overlap and is unaffected).
+
+        Args:
+            n_clusters: Number of sequence clusters (default 3)
+            remove_overlap: If True, remove overlaps between train and val merged topologies
+            groups: Optional callable mapping a datapoint to a hashable group key
+            peptide_disjoint: Return the group assignment directly (no residue-region re-selection);
+                overlapping train and val datapoints may share residues.  Not combinable with remove_overlap.
+            strata: "alternating" (default, step 4) or "pairs" (value-neighbour pairs split one each way).
+
+        Returns:
+            Tuple of (training_datapoints, validation_datapoints)
+        """
+        if self.is_whole_system_data:
+            raise ValueError(
+                "sequence_cluster_stratified_split is not compatible with whole-system data (e.g., SAXS_curve). "
+                "Use random_split() or stratified_random_split() instead."
+            )
+
+        import numpy as np
+        from sklearn.cluster import KMeans
+
+        print(
+            f"Starting sequence_cluster_stratified_split with n_clusters={n_clusters}, "
+            f"remove_overlap={remove_overlap}, grouped={groups is not None}"
+        )
+
+        # Step 0: Apply centrality sampling if requested
+        source_dataset = self.sample_by_centrality() if self.centrality else self.dataset.data
+        if len(source_dataset) < 2:
+            raise ValueError(
+                f"Source dataset is too small to split ({len(source_dataset)} datapoints)."
+            )
+        if peptide_disjoint and remove_overlap:
+            raise ValueError("peptide_disjoint returns the assignment as is; remove_overlap must be False")
+        if strata not in ("alternating", "pairs"):
+            raise ValueError(f"strata must be 'alternating' or 'pairs', got {strata!r}")
+
+        # Step 1-2: Groups with sequence span and mean value (first-seen order; duplicates collapse)
+        members: dict[Hashable, list[ExpD_Datapoint]] = {}
+        for datapoint in source_dataset:
+            key = groups(datapoint) if groups is not None else id(datapoint)
+            members.setdefault(key, [])
+            if all(d is not datapoint for d in members[key]):
+                members[key].append(datapoint)
+        keys = list(members)
+        spans, values = [], []
+        for key in keys:
+            residues = [r for d in members[key] for r in d.top._get_active_residues(self.check_trim)]
+            if not residues:
+                raise ValueError(f"No active residues found for group {key}")
+            spans.append([min(residues), max(residues)])
+            values.append(float(np.mean([self._datapoint_value(d) for d in members[key]])))
+        spans = np.asarray(spans, dtype=float)
+        if len(keys) < 2:
+            raise ValueError(f"Need at least 2 groups to split, got {len(keys)}.")
+
+        # Step 3: k-means on group spans; clusters ordered by sequence position
+        n_clusters = max(1, min(n_clusters, len(keys)))
+        labels = KMeans(n_clusters=n_clusters, random_state=self.random_seed, n_init=10).fit_predict(spans)
+        cluster_order = sorted(set(labels), key=lambda c: spans[labels == c, 0].mean())
+        print(f"Clustered {len(keys)} groups into {n_clusters} sequence clusters")
+
+        # Step 4: alternating strata within each cluster (one random stream)
+        random.seed(self.random_seed)
+        train_keys: set = set()
+        self.last_cluster_strata = []
+        for c in cluster_order:
+            idx = sorted(np.flatnonzero(labels == c), key=lambda i: (values[i], spans[i, 0]))
+            n = len(idx)
+            if n == 1:
+                is_train = random.choice([True, False])
+                if is_train:
+                    train_keys.add(keys[idx[0]])
+                self.last_cluster_strata.append(
+                    dict(cluster=int(c), n_groups=1, n_strata=1, first_stratum_train=is_train)
+                )
+                continue
+            if strata == "pairs":
+                to_train = []
+                for j in range(0, n - 1, 2):
+                    first = random.choice([True, False])
+                    to_train += [first, not first]
+                if n % 2:
+                    to_train.append(random.choice([True, False]))
+                train_keys.update(keys[i] for i, t in zip(idx, to_train) if t)
+                self.last_cluster_strata.append(
+                    dict(cluster=int(c), span=(int(spans[idx, 0].min()), int(spans[idx, 1].max())),
+                         n_groups=n, strata="pairs", n_pairs=n // 2, odd_group=bool(n % 2),
+                         train_by_value=[bool(t) for t in to_train])
+                )
+                print(f"  cluster {c}: residues {int(spans[idx, 0].min())}-{int(spans[idx, 1].max())}, "
+                      f"{n} groups, {n // 2} value pairs split one each way")
+                continue
+            n_strata = min(random.randint(2, max(2, n // 5)), n)
+            sizes = [n // n_strata + (1 if s < n % n_strata else 0) for s in range(n_strata)]
+            first_train = random.choice([True, False])
+            start = 0
+            for s, size in enumerate(sizes):
+                if (s % 2 == 0) == first_train:
+                    train_keys.update(keys[i] for i in idx[start:start + size])
+                start += size
+            self.last_cluster_strata.append(
+                dict(cluster=int(c), span=(int(spans[idx, 0].min()), int(spans[idx, 1].max())),
+                     n_groups=n, n_strata=n_strata, strata_sizes=sizes, first_stratum_train=first_train)
+            )
+            print(
+                f"  cluster {c}: residues {int(spans[idx, 0].min())}-{int(spans[idx, 1].max())}, "
+                f"{n} groups, n_strata={n_strata} {sizes}, first stratum -> {'train' if first_train else 'val'}"
+            )
+
+        selected_train_data = [d for k in keys if k in train_keys for d in members[k]]
+        selected_val_data = [d for k in keys if k not in train_keys for d in members[k]]
+        print(
+            f"Assignment: {len(selected_train_data)} training, {len(selected_val_data)} validation datapoints "
+            f"({len(train_keys)}/{len(keys)} groups to train)"
+        )
+
+        # Step 5: merged topologies, overlap removal, filtering, validation
+        if peptide_disjoint:
+            train_ids = {id(d) for d in selected_train_data}
+            val_ids = {id(d) for d in selected_val_data}
+            final_train_data = [d for d in source_dataset if id(d) in train_ids]
+            final_val_data = [d for d in source_dataset if id(d) in val_ids]
+            print(f"Final split (peptide-disjoint): {len(final_train_data)} training, {len(final_val_data)} validation")
+            return self._validated_or_retry(
+                final_train_data, final_val_data,
+                lambda: self.sequence_cluster_stratified_split(
+                    n_clusters=n_clusters, remove_overlap=remove_overlap, groups=groups,
+                    peptide_disjoint=peptide_disjoint, strata=strata),
+            )
+        merged_train_topologies = self._merge_topologies_by_chain(
+            [d.top for d in selected_train_data], self.check_trim, "train_seqclu_strat"
+        )
+        merged_val_topologies = self._merge_topologies_by_chain(
+            [d.top for d in selected_val_data], self.check_trim, "val_seqclu_strat"
+        )
+        if remove_overlap:
+            merged_val_topologies = self._remove_overlaps(
+                merged_train_topologies, merged_val_topologies
+            )
+        final_train_data = filter_common_residues(
+            self.dataset.data, set(merged_train_topologies.values()), check_trim=self.check_trim
+        )
+        final_val_data = filter_common_residues(
+            self.dataset.data, set(merged_val_topologies.values()), check_trim=self.check_trim
+        )
+        self.last_split_train_topologies_by_chain = merged_train_topologies
+        self.last_split_val_topologies_by_chain = merged_val_topologies
+        print(f"Final split: {len(final_train_data)} training, {len(final_val_data)} validation")
+
+        try:
+            self.validate_split(final_train_data, final_val_data)
+            self._reset_retry_counter()
+            return final_train_data, final_val_data
+        except Exception as e:
+            if self.current_retry_count >= self.max_retry_depth:
+                raise ValueError(
+                    f"Failed to create valid split after {self.max_retry_depth} attempts. "
+                    f"Last error: {e}. Consider adjusting n_clusters or other parameters."
+                )
+            print(
+                f"Split is not valid - trying again "
+                f"(attempt {self.current_retry_count + 1}/{self.max_retry_depth}, "
+                f"seed {self.random_seed}): {e}"
+            )
+            self.current_retry_count += 1
+            self.random_seed += 1
+            random.seed(self.random_seed)
+            return self.sequence_cluster_stratified_split(
+                n_clusters=n_clusters, remove_overlap=remove_overlap, groups=groups, strata=strata
+            )
+
+    def _validated_or_retry(self, train_data, val_data, retry):
+        """validate_split, else retry with random_seed + 1 (same policy as the residue-filtered path)."""
+        try:
+            self.validate_split(train_data, val_data)
+            self._reset_retry_counter()
+            return train_data, val_data
+        except Exception as e:
+            if self.current_retry_count >= self.max_retry_depth:
+                raise ValueError(
+                    f"Failed to create valid split after {self.max_retry_depth} attempts. Last error: {e}."
+                )
+            print(f"Split is not valid - trying again (attempt {self.current_retry_count + 1}/"
+                  f"{self.max_retry_depth}, seed {self.random_seed}): {e}")
+            self.current_retry_count += 1
+            self.random_seed += 1
+            random.seed(self.random_seed)
+            return retry()

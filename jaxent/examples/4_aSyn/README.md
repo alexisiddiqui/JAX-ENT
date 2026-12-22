@@ -1,3 +1,7 @@
+> Reproduce the offset71 campaigns from the data bundles: see [REPRODUCE.md](REPRODUCE.md) and `e2e.sh`.
+
+> **Release note (v0.6.0):** the supported pipeline for this example is in [REPRODUCE.md](REPRODUCE.md). Sections below that describe the earlier workflow (`run_maxent_parallel*.sh`, `validate_run.sh` and the benchmark launchers) refer to scripts that are now on the `archive` branch (tag `archive-2026-12-21`).
+
 # Example 4 — aSyn condition-wise BV analysis
 
 Data from:

@@ -128,7 +128,7 @@ def main():
 
     print("--- Loading Experimental Data ---")
     segs: np.ndarray = pd.read_csv(
-        full_segs_path,you 
+        full_segs_path,
         sep="\\s+",
         comment="#",
         header=None,

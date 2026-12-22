@@ -131,6 +131,41 @@ def write_target(output_dir: Path, uptake: np.ndarray, segments: np.ndarray) -> 
     return dfrac_path, segs_path
 
 
+def noise_rng(sigma: float, seed: int) -> np.random.Generator:
+    """Noise stream per (sigma, seed); the convention of the rule-D ISO control (docs/recovery_gulf_20261103/
+    selgci/q0_common.ISO), so the pipeline targets reproduce that study's noisy targets exactly."""
+    return np.random.default_rng(1000 + int(seed) + int(round(float(sigma) * 1e4)))
+
+
+def write_noisy_layouts(target_dir: Path, layouts: list[str], sigmas: list[float], seeds: list[int]) -> dict:
+    """Add i.i.d. Gaussian noise (one sigma for every cell) to existing noiseless layouts.
+
+    For every layout L, sigma s and seed k writes <target_dir>/<L>_noise<s>_seed<k>/ with target_dfrac.dat
+    (y + s * N(0, 1), not clipped to [0, 1]), the unchanged target_segs.txt and sigma.npy (the per-cell noise SD,
+    shape (segments, timepoints)).  The noiseless layouts are read, never rewritten; existing outputs are left
+    untouched.  Returns the entries for noise_manifest.json.
+    """
+    entries = {}
+    for layout in layouts:
+        src = target_dir / layout
+        clean = np.loadtxt(src / "target_dfrac.dat")
+        segments = np.loadtxt(src / "target_segs.txt", dtype=int, ndmin=2)
+        for sigma in sigmas:
+            for seed in seeds:
+                name = f"{layout}_noise{sigma:g}_seed{seed}"
+                out = target_dir / name
+                if (out / "target_dfrac.dat").exists():
+                    raise FileExistsError(f"{out} exists; noisy targets are never overwritten")
+                noisy = clean + sigma * noise_rng(sigma, seed).standard_normal(clean.shape)
+                dfrac, _ = write_target(out, noisy.T, segments)
+                np.save(out / "sigma.npy", np.full(clean.shape, sigma))
+                entries[name] = dict(source_layout=layout, sigma=sigma, seed=seed,
+                                     rng="default_rng(1000 + seed + round(sigma * 1e4))",
+                                     source_dfrac_sha256=sha256(src / "target_dfrac.dat"),
+                                     dfrac_sha256=sha256(dfrac))
+    return entries
+
+
 def _git_commit(repo_root: Path) -> str:
     try:
         return subprocess.check_output(
@@ -250,9 +285,33 @@ def main() -> None:
     )
     parser.add_argument("--temperature", type=float, default=300.0)
     parser.add_argument("--pd", type=float, default=7.0)
-    parser.add_argument("--output-dir", type=Path, required=True)
+    parser.add_argument("--output-dir", type=Path)
     parser.add_argument("--feature-cache-dir", type=Path)
+    parser.add_argument(
+        "--add-noise-to",
+        type=Path,
+        help="Existing target directory: only add noisy copies of its layouts (no regeneration).",
+    )
+    parser.add_argument("--noise-layouts", default="residue")
+    parser.add_argument("--noise-sigmas", default="0.01,0.02")
+    parser.add_argument("--noise-seeds", default="0,1,2")
     args = parser.parse_args()
+    if args.add_noise_to is not None:
+        target_dir = args.add_noise_to.resolve()
+        entries = write_noisy_layouts(
+            target_dir,
+            [x.strip() for x in args.noise_layouts.split(",") if x.strip()],
+            [float(x) for x in args.noise_sigmas.split(",")],
+            [int(x) for x in args.noise_seeds.split(",")],
+        )
+        path = target_dir / "noise_manifest.json"
+        manifest = json.loads(path.read_text()) if path.exists() else {}
+        manifest.update(entries)
+        path.write_text(json.dumps(manifest, indent=2) + "\n")
+        print(f"wrote {len(entries)} noisy layouts to {target_dir}")
+        return
+    if args.output_dir is None:
+        parser.error("--output-dir is required unless --add-noise-to is given")
     if args.tau != 0:
         parser.error("the production JAX-ENT target currently supports EX2 (tau=0) only")
     if args.temperature <= 0 or not np.isfinite(args.pd):

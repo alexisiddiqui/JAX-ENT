@@ -768,6 +768,17 @@ def load_split_data(
 # ---------------------------------------------------------------------------
 
 
+def load_sequence_residue_names(seq_path: str, first_resid: int = 1) -> dict[int, str]:
+    """Map residue ids to one-letter codes from a plain sequence file.
+
+    Whitespace is ignored; the first letter is ``first_resid``.  Used as the
+    ``residue_names`` proline lookup for sparse-map row normalisation.
+    """
+    with open(seq_path) as handle:
+        sequence = "".join(handle.read().split())
+    return {first_resid + offset: letter.upper() for offset, letter in enumerate(sequence)}
+
+
 def load_HDXer_kints(kint_path: str) -> tuple[Array, list[pt.Partial_Topology]]:
     """Load intrinsic rates from a 2-column .dat file.
 
@@ -943,6 +954,9 @@ def run_data_splits(
     n_clusters: int = 25,
     plot: bool = False,
     peptide_plot: bool = False,
+    groups=None,
+    peptide_disjoint: bool = False,
+    strata: str = "alternating",
 ) -> None:
     """Run multiple data splits and save each to its own folder.
 
@@ -958,7 +972,7 @@ def run_data_splits(
         List of ``Partial_Topology`` objects for features.
     split_type:
         One of ``"random"``, ``"sequence"``, ``"sequence_cluster"``,
-        ``"stratified"``, ``"spatial"``.
+        ``"sequence_cluster_stratified"``, ``"stratified"``, ``"spatial"``.
     remove_overlap:
         Whether to remove overlapping residues between train and val sets.
     universe:
@@ -975,6 +989,16 @@ def run_data_splits(
     peptide_plot:
         Passed to ``plot_split_visualization``.  Set ``True`` for peptide-based
         data, ``False`` for single-residue protection factors.
+    groups:
+        ``"sequence_cluster_stratified"`` only: optional callable mapping a datapoint to a group key;
+        a group (e.g. the residues of one peptide segment) is assigned to train or val as a whole.
+        ``n_clusters`` sets the number of sequence clusters.
+    peptide_disjoint:
+        ``"sequence_cluster_stratified"`` only: every datapoint in exactly one set (see
+        ``DataSplitter.sequence_cluster_stratified_split``); requires ``remove_overlap=False``.
+    strata:
+        ``"sequence_cluster_stratified"`` only: ``"alternating"`` (default) or ``"pairs"`` (see
+        ``DataSplitter.sequence_cluster_stratified_split``).
     """
     from jaxent.src.custom_types.datapoint import ExpD_Datapoint
     from jaxent.src.data.loader import ExpD_Dataloader
@@ -1008,6 +1032,11 @@ def run_data_splits(
         elif split_type == "sequence_cluster":
             train_data, val_data = splitter.sequence_cluster_split(
                 remove_overlap=remove_overlap, n_clusters=n_clusters
+            )
+        elif split_type == "sequence_cluster_stratified":
+            train_data, val_data = splitter.sequence_cluster_stratified_split(
+                remove_overlap=remove_overlap, n_clusters=n_clusters, groups=groups,
+                peptide_disjoint=peptide_disjoint, strata=strata,
             )
         elif split_type == "stratified":
             train_data, val_data = splitter.stratified_random_split(remove_overlap=remove_overlap)

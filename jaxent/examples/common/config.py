@@ -41,6 +41,13 @@ class OptimizationConfig:
     covariance_matrix_path: str | None = None
     # Exp 3 adds this; Exp 1/2 leave at default 1.0 (backward compatible)
     model_parameters_lr_scale: float = 1.0
+    # Base-optimiser (e.g. Adam) step size; learning_rate only pre-scales gradients, which Adam
+    # normalises away.  1.0 = historical behaviour.
+    inner_step_size: float = 1.0
+    # Cosine decay of the model-parameter (BV) base step over this many updates (None = constant), down to
+    # model_step_decay_final * inner_step_size; frame weights keep the constant step.
+    model_step_decay_steps: int | None = None
+    model_step_decay_final: float = 0.0
 
     def __post_init__(self) -> None:
         if not isinstance(self.lr_adjustment, bool):
@@ -68,6 +75,8 @@ class LossConfig:
     primary_loss: str  # e.g. "hdx_uptake_mean_centred_MSE_loss"
     regularization_losses: list[dict] = field(default_factory=list)
     optimize_bv_params: bool = False
+    # False freezes the frame weights (parameter-only fit, e.g. a BV calibration stage).
+    optimize_frame_weights: bool = True
     # Optional dynamic-slot allow-list. None means all model parameters when
     # optimize_bv_params is enabled.
     trainable_model_parameters: frozenset[str] | None = None
