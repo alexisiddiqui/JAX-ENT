@@ -33,6 +33,6 @@ The older experiments (ATLAS_BV, 3_CrossValidationBV, 5_SAXS, combined_fixed_eff
 runs, the OMC hierarchical analyses and the deprecated notebooks) are preserved on the `archive` branch
 (tag `archive-2026-12-21`), where they run as they did.
 
-Some scripts in the supported examples predate the chapter pipeline (for example the `*_maxent_parallel*.sh`
-launchers and `commands.sh`/`alpha-commands.sh`). The chapter results are produced by the commands in each
-`REPRODUCE.md`.
+The older research scripts in these examples (the pre-chapter `*_ISO_TRI_BI` pipeline, `run_maxent_parallel*.sh`
+launchers, covariance and sigma investigations, and policy sidecars) are on the same `archive` branch. The OMC
+control and hybrid analyses (`1_IsoValidation_OMass/analysis/omc_*`, launched via `commands.sh`) remain.

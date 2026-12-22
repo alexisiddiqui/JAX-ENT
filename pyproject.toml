@@ -1,6 +1,6 @@
 [project]
 name = "jaxent"
-version = "0.5.0"
+version = "0.6.0"
 description = "JAX-based ensemble reweighting and forward modelling for structural experimental data, focused on HDX-MS"
 readme = "README.md"
 authors = [

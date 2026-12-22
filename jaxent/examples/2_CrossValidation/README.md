@@ -1,5 +1,7 @@
 > To reproduce this example end to end (environment, data bundles, pipeline, regression checks) see [REPRODUCE.md](REPRODUCE.md).
 
+> **Release note (v0.6.0):** the supported pipeline for this example is in [REPRODUCE.md](REPRODUCE.md). Sections below that describe the earlier workflow (`run_maxent_parallel*.sh`, `validate_run.sh`, `run_comprehensive_analysis.sh`, the `*_ISO_TRI_BI` analysis scripts and similar) refer to scripts that are now on the `archive` branch (tag `archive-2026-12-21`).
+
 # Example 2: Cross-Validation with Real Experimental Data (MoPrP)
 
 ## Overview

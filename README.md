@@ -1,5 +1,5 @@
 # jaxENT
-### Version: Alpha 0.5.2
+### Version: 0.6.0
 This project is in active development, however the core API is now in place and thoroughly tested, and we are working on improving the usability and performance of the package.
 
 Initial release expected in the next few months. Want to stay up to date? Questions/Comments/Suggestions? Use our google form below to help drive the development of this tool.
@@ -54,8 +54,7 @@ Please ensure that JAX is correctly installed with CUDA/ROCm if desired, followi
 
 Tests can be found in jaxent/tests. 
 Some of these tests require the test files found in jaxent/tests/inst.zip - this needs to be extracted to jaxent/tests/inst/ - a search and replace is then performed to correct the suffix before 'JAX-ENT'.
-Tests also require the test or dev branch (for pytest).
-A setup_test.sh script is provided but this should be handled by the tests now.
+Install the test dependencies with `uv sync --group test` (or `pip install pytest`).
 
 ```bash
 uv venv
