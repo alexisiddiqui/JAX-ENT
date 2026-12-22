@@ -251,3 +251,8 @@ jaxent/examples/2_CrossValidation/fitting/jaxENT/_moprp_kint_sensitivity/*
 
 
 artifacts/
+# Local documents at the repository root
+/*.pdf
+
+# Local data of the archived ATLAS_BV experiment (code on the archive branch)
+/jaxent/examples/ATLAS_BV/

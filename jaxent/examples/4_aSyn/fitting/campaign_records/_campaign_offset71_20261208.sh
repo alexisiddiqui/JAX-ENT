@@ -1,0 +1,28 @@
+#!/usr/bin/env bash
+# Offset (matched median on residues 71-76 only) SigmaMSE seqclu3 campaign, 2026-12-08; otherwise identical to
+# _campaign_offset_20261207.sh (anchor 19-21,71-76). Sequential, Shaw first. Re-runnable: skips ensembles whose
+# campaign log already has SCALE_CAMPAIGN_DONE, so it can be relaunched after an interruption.
+set -u
+WT=/home/alexi/Documents/JAX-ENT/.claude/worktrees/asyn-offset
+cd "$WT"
+PY=/home/alexi/Documents/JAX-ENT/.venv/bin/python
+D=/home/alexi/Documents/JAX-ENT/jaxent/examples/4_aSyn/data/_aSyn
+F=$WT/jaxent/examples/4_aSyn/fitting
+ENS=("shaw:$D/shaw_MD/features"
+     "tris1.0us:$D/tris_MD/features"
+     "control1.0us:$D/control_MD/features"
+     "tris0.5us:$D/tris_MD/features_0.5us"
+     "control0.5us:$D/control_MD/features_0.5us"
+     "tris0.25us:$D/tris_MD/features_0.25us"
+     "control0.25us:$D/control_MD/features_0.25us")
+for e in "${ENS[@]}"; do
+  name=${e%%:*}; feat=${e#*:}
+  out=$F/_resPF_offset71_seqclu3_${name}_SigmaMSE_2000_20261208
+  if grep -q SCALE_CAMPAIGN_DONE "${out}.campaign.log" 2>/dev/null; then echo "=== $name already done"; continue; fi
+  echo "=== $name $(date +%T)"
+  $PY $F/run_two_stage_BV_aSyn_conditions.py --stage1 scale20-80 --bv-approach offset --anchor 71-76 \
+      --loss SigmaMSE --precision-name precision_measured.npz --split-type seqclu3_strat_segment_noNtip \
+      --features-dir "$feat" --n-steps 2000 --jobs 10 --out "$out" > "${out}.campaign.log" 2>&1
+  echo "=== $name exit $? $(date +%T)"
+done
+echo ALL_DONE
