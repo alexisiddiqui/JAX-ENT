@@ -84,7 +84,7 @@ Cost column: provided = in `inputs` bundle, rerun = needs raw trajectories. Path
    `ruleD_gci` (ESS >= 10 %, fewest Sidak-flagged residues, then min F), `ruleD_gci_ens`, `val_mse_min`, `val_sigma_mse_min`. Writes
    `_selection/{candidates,picks}.csv` and `_extracted/<rule>/*_selected.npz`.
 7. **Figures** (trajectories needed). Free-energy plots per ensemble: `analysis/plot_feature_distributions_aSyn_conditions.py` (flags of
-   `_plot_offset_20261207.sh`; needs xtc + topology + `_cluster_inertia*`). Then `analysis/composite_tris_md_standard_aSyn.py --ensemble
+   `fitting/campaign_records/_plot_offset_20261207.sh`; needs xtc + topology + `_cluster_inertia*`). Then `analysis/composite_tris_md_standard_aSyn.py --ensemble
    {tris,control,shaw}-offset71 --fit-root <root> --out <dir>` (fit quality / conditions), `analysis/compare_md_truncations_aSyn.py
    --bv-approach offset71 --fit-root <root> --out <dir>` (coarse populations; needs only `coarse_cluster_labels.npy`) and
    `analysis/composite_fig6_truncations_aSyn.py --bv-approach offset71` (truncations; reads `fitting/` in place, no `--fit-root`).

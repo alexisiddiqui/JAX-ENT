@@ -10,8 +10,8 @@
 #   E2E_DRY_RUN=1 print every command, run nothing
 #
 # Expects `inputs` and `golden` unpacked into the example directory first (REPRODUCE.md, "Data").
-# Flag sources: fitting/_campaign_offset71_20261208.sh (campaign), _release_snapshot_20261221/isolated_smoke_all.sh
-# (smoke), fitting/_plot_offset_20261207.sh and the docstrings of analysis/composite_*_aSyn.py (figures).
+# Flag sources: fitting/campaign_records/_campaign_offset71_20261208.sh (campaign), _release_snapshot_20261221/isolated_smoke_all.sh
+# (smoke), fitting/campaign_records/_plot_offset_20261207.sh and the docstrings of analysis/composite_*_aSyn.py (figures).
 set -euo pipefail
 
 HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)

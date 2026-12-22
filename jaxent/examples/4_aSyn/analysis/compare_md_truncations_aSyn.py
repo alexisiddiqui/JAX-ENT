@@ -63,7 +63,7 @@ CAMPAIGNS = (
     ("control-MD", 1.08, "_resPF_seqclu3_control1.0us_{loss}_2000_20261114", "_cluster_inertia_control"),
 )
 # Fixed ln PF offset campaigns (2026-12-07): BV (0.35, 2.0) + delta, matched median on residues 19-21 + 71-76, no clamp;
-# SigmaMSE only (fitting/_campaign_offset_20261207.sh).
+# SigmaMSE only (fitting/campaign_records/_campaign_offset_20261207.sh).
 OFFSET_CAMPAIGNS = (
     ("Tris-MD", 0.25, "_resPF_offset_seqclu3_tris0.25us_{loss}_2000_20261207", "_cluster_inertia_tris_0.25us"),
     ("Tris-MD", 0.5, "_resPF_offset_seqclu3_tris0.5us_{loss}_2000_20261207", "_cluster_inertia_tris_0.5us"),
@@ -72,7 +72,7 @@ OFFSET_CAMPAIGNS = (
     ("control-MD", 0.5, "_resPF_offset_seqclu3_control0.5us_{loss}_2000_20261207", "_cluster_inertia_control_0.5us"),
     ("control-MD", 1.08, "_resPF_offset_seqclu3_control1.0us_{loss}_2000_20261207", "_cluster_inertia_control"),
 )
-# Same, with the offset matched on residues 71-76 only (2026-12-08, fitting/_campaign_offset71_20261208.sh).
+# Same, with the offset matched on residues 71-76 only (2026-12-08, fitting/campaign_records/_campaign_offset71_20261208.sh).
 OFFSET71_CAMPAIGNS = tuple((md, length, pattern.replace("_resPF_offset_", "_resPF_offset71_").replace("20261207", "20261208"),
                             cdir) for md, length, pattern, cdir in OFFSET_CAMPAIGNS)
 CAMPAIGN_SETS = {"scale": (CAMPAIGNS, LOSSES), "offset": (OFFSET_CAMPAIGNS, ("SigmaMSE",)),
