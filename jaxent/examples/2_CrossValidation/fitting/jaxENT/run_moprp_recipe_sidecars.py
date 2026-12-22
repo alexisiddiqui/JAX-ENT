@@ -81,6 +81,8 @@ import time
 
 import numpy as np
 
+from jaxent.examples.common.provenance import provenance
+
 HERE = Path(__file__).resolve().parent
 EXPERIMENT = HERE.parents[1]
 REPO = EXPERIMENT.parents[2]
@@ -1003,7 +1005,7 @@ def pooled_prior(out, name="cal-pool-offset"):
         (d/f"topology_{ens}.json").write_bytes((FEATURES_SRC/f"topology_{ens}.json").read_bytes())
     priors_file["priors"][name] = {ens: {"frame_uptake": entry} for ens in ENSEMBLES}
     priors_file.setdefault("added", {})[name] = dict(utc=datetime.now(timezone.utc).isoformat(),
-                                                                  git=git_head(), by="--phase pool-prior")
+                                                                  git=git_head(), provenance=provenance(REPO), by="--phase pool-prior")
     write_json(ppath, priors_file)
     print(f"[pool-prior] {name}: delta {c.delta:+.4f} on {c.n_residues} residues "
           f"(excluded with target: {entry['pool']['excluded_with_target']}); pool {POOL_P0_VARIANT} p0 {POOL_MIX}",
@@ -1048,7 +1050,7 @@ def his_prior(out, name="cal-poolhis-offset"):
              for ens in ENSEMBLES}
     priors_file["priors"][name] = entry
     priors_file.setdefault("added", {})[name] = dict(utc=datetime.now(timezone.utc).isoformat(),
-                                                                     git=git_head(), by="--phase his-prior")
+                                                                     git=git_head(), provenance=provenance(REPO), by="--phase his-prior")
     write_json(ppath, priors_file)
     print(f"[his-prior] {name} (on {base}): theta {theta:+.4f} on residues {region}", flush=True)
     return entry[ENSEMBLES[0]]["frame_uptake"]
@@ -1324,7 +1326,7 @@ def main():
                                                         for k in ("logp0", "indicators") for e in ENSEMBLES]
         inputs += [FEATURES_SRC/f"{p}_{e}.{x}" for e in ENSEMBLES for p, x in (("features", "npz"), ("topology", "json"))]
         inputs += [SINGLE_FEATURES/"features_AF2_MSAss.npz", SINGLE_FEATURES/"topology_AF2_MSAss.json"]
-        manifest.update(created_utc=datetime.now(timezone.utc).isoformat(), git=git_head(),
+        manifest.update(created_utc=datetime.now(timezone.utc).isoformat(), git=git_head(), provenance=provenance(REPO),
                         optimization_code_sha256=fitting_code_sha256(), input_sha256={str(p): digest(p) for p in inputs},
                         ensembles=infos, sparse_map_missing_residues=missing, sigma_pep=sig.tolist(), bv_priors=priors,
                         settings=dict(S_grid=S_GRID, arms=list(ARMS), split_types=list(SPLIT_TYPES),
@@ -1341,6 +1343,8 @@ def main():
         return
     if not manifest:
         ap.error("run --phase prepare first")
+    if args.phase in ("pool-prior", "his-prior", "p1-prior", "splits", "p2-prior"):   # fit records its own below
+        manifest.setdefault("phase_runs", []).append(dict(phase=args.phase, provenance=provenance(REPO)))
     if args.phase == "pool-prior":
         name = args.prior or "cal-pool-offset"
         if name not in POOL_PRIORS:
@@ -1385,7 +1389,7 @@ def main():
     if args.limit:
         specs = [s for s in specs if not completed(s)][:args.limit]
     manifest.setdefault("fit_phases", []).append(dict(utc=datetime.now(timezone.utc).isoformat(), argv=sys.argv,
-                                                      git=git_head(), n_specs=len(specs)))
+                                                      git=git_head(), provenance=provenance(REPO), n_specs=len(specs)))
     key = "conv_check_specs" if args.conv_check else "specs"
     known = {s["run_id"]: s for s in manifest.get(key, [])}
     known.update({s.run_id: dict(asdict(s), run_id=s.run_id) for s in specs})

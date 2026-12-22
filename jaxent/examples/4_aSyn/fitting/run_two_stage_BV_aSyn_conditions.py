@@ -36,6 +36,8 @@ import subprocess
 import sys
 import time
 
+from jaxent.examples.common.provenance import provenance
+
 HERE = Path(__file__).resolve().parent
 EX = HERE.parent
 OPTIMISE = HERE/"optimise_aSyn_conditions_BV.py"
@@ -157,6 +159,7 @@ def main():
     print(f"Stage 2: {len(cmds)} sweep jobs x {N_SPLITS} splits, BV fixed", flush=True)
     out.mkdir(parents=True, exist_ok=True)
     (out/"two_stage_manifest.json").write_text(json.dumps(dict(
+        provenance=provenance(EX.parents[2]),
         created=ts, n_steps=a.n_steps, maxent=list(maxent), bv_reg=list(BVREG), conditions=list(conditions),
         stage1_dir=str(stage1), fitted_bv_params=params, optimiser_settings=COMMON,
         note="stage 1: bc/bh fitted with frame weights frozen (L1 to defaults, weight = bv_reg); "
@@ -199,6 +202,7 @@ def run_scale_campaign(a):
             for cond in conditions for m in maxent]
     out.mkdir(parents=True, exist_ok=True)
     (out/"scale_campaign_manifest.json").write_text(json.dumps(dict(
+        provenance=provenance(EX.parents[2]),
         created=ts, n_steps=a.n_steps, maxent=list(maxent), conditions=list(conditions), stage1_dir=str(stage1),
         fixed_bv_params=json.loads(pjson.read_text()), options=SCALE_OPTIONS+common,
         bv_approach=a.bv_approach, anchor=a.anchor if a.bv_approach == "offset" else None,

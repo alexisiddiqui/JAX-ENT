@@ -8,6 +8,7 @@
 #   JOBS          parallel stage-2 jobs per campaign (default 10; campaign script: --jobs 10)
 #   ENSEMBLES     space-separated subset of: shaw tris1.0us control1.0us tris0.5us control0.5us tris0.25us control0.25us
 #   E2E_DRY_RUN=1 print every command, run nothing
+#   E2E_ALLOW_DIRTY=1 run even with modified tracked files (refused by default)
 #
 # Expects `inputs` and `golden` unpacked into the example directory first (REPRODUCE.md, "Data").
 # Flag sources: fitting/campaign_records/_campaign_offset71_20261208.sh (campaign), _release_snapshot_20261221/isolated_smoke_all.sh
@@ -40,6 +41,13 @@ case $OUT in /*) ;; *) die "OUT must be absolute: $OUT";; esac
 OUT_REAL=$(realpath -m "$OUT")
 case $OUT_REAL/ in "$REPO"/*) die "OUT must be outside the repository ($REPO)";; esac
 for n in $ENSEMBLES; do case " $ALL_ENS " in *" $n "*) ;; *) die "unknown ensemble $n";; esac; done
+
+# Results must come from committed code: refuse to run with modified tracked files (E2E_ALLOW_DIRTY=1 overrides).
+# Outside a git checkout (exported or installed tree) the code hashes in the run manifests pin the code instead.
+if [[ $DRY != 1 && ${E2E_ALLOW_DIRTY:-0} != 1 ]] && git -C "$REPO" rev-parse --git-dir >/dev/null 2>&1 \
+    && [[ -n $(git -C "$REPO" status --porcelain --untracked-files=no) ]]; then
+  die "tracked files are modified in $REPO: commit them first, or set E2E_ALLOW_DIRTY=1"
+fi
 
 # ensemble -> feature dir: as the ENS array of _campaign_offset71_20261208.sh
 feat_dir() {

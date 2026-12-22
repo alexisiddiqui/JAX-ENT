@@ -6,7 +6,7 @@
 # Env: PY (default python, always called with -I), OUT (required, absolute, outside the repo),
 #      JOBS (default 10), LAYOUT (residue|pepsin, default residue), E2E_DRY_RUN=1 (print, do not run),
 #      CAMPAIGN (select: campaign dir, default $OUT/round1_$LAYOUT), PRIOR_FROM (round2: round-1 campaign dir,
-#      default $OUT/round1_$LAYOUT; the golden round-1 dir also works).
+#      default $OUT/round1_$LAYOUT; the golden round-1 dir also works), E2E_ALLOW_DIRTY=1 (run with modified tracked files).
 # Needs the `inputs` bundle (and `golden` for smoke / comparisons) unpacked into this example, see REPRODUCE.md.
 set -euo pipefail
 
@@ -31,6 +31,13 @@ die() { echo "e2e: $*" >&2; exit 2; }
 [[ $OUT = /* ]] || die "OUT must be an absolute path"
 OUT=$(realpath -m "$OUT")
 case "$OUT/" in "$REPO"/*) die "OUT must be outside the repository ($REPO)";; esac
+
+# Results must come from committed code: refuse to run with modified tracked files (E2E_ALLOW_DIRTY=1 overrides).
+# Outside a git checkout (exported or installed tree) the code hashes in the run manifests pin the code instead.
+if [[ $DRY != 1 && ${E2E_ALLOW_DIRTY:-0} != 1 ]] && git -C "$REPO" rev-parse --git-dir >/dev/null 2>&1 \
+    && [[ -n $(git -C "$REPO" status --porcelain --untracked-files=no) ]]; then
+  die "tracked files are modified in $REPO: commit them first, or set E2E_ALLOW_DIRTY=1"
+fi
 
 # Campaign names and flags: from the manifests (fit_phases / settings) of the four documented campaigns.
 #  residue: round 1 = recipe_seqclu3_pairs_20261202 (uniform prior), round 2 = recipe_seqclu3_pairs_round2_20261205

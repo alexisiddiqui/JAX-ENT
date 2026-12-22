@@ -42,6 +42,10 @@ testpaths = [
 pythonpath = [
     "jaxent/src"
 ]
+markers = [
+    "e2e_smoke: one fit per chapter example, bitwise against the golden bundle (minutes; run with -m e2e_smoke)",
+    "e2e_full: checks the full campaigns in E2E_FULL_OUT against the golden selections (run with -m e2e_full)",
+]
 
 
 [build-system]

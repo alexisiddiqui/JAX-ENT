@@ -15,7 +15,8 @@
 #   all        hierarchy (if the study tier is present), priors, fits (incl. selects), plot with GOLDEN=0.
 #
 # Env: PY (default python; always called with -I), OUT (required, absolute, outside the repo), JOBS (default 10),
-#      GOLDEN (plot, default 1), TOL (relative tolerance of the plot csv diff, default 1e-9), E2E_DRY_RUN=1 (print only).
+#      GOLDEN (plot, default 1), TOL (relative tolerance of the plot csv diff, default 1e-9), E2E_DRY_RUN=1 (print only),
+#      E2E_ALLOW_DIRTY=1 (run with modified tracked files).
 set -euo pipefail
 
 E=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)       # .../jaxent/examples/2_CrossValidation
@@ -37,6 +38,13 @@ die() { echo "e2e.sh: $*" >&2; exit 2; }
 [[ $OUT == /* ]] || die "OUT must be an absolute path"
 OUT=$(realpath -m "$OUT")
 case "$OUT/" in "$ROOT"/*|"$ROOT/") die "OUT ($OUT) is inside the repository ($ROOT); choose a scratch directory" ;; esac
+
+# Results must come from committed code: refuse to run with modified tracked files (E2E_ALLOW_DIRTY=1 overrides).
+# Outside a git checkout (exported or installed tree) the code hashes in the run manifests pin the code instead.
+if [[ $DRY != 1 && ${E2E_ALLOW_DIRTY:-0} != 1 ]] && git -C "$ROOT" rev-parse --git-dir >/dev/null 2>&1 \
+    && [[ -n $(git -C "$ROOT" status --porcelain --untracked-files=no) ]]; then
+  die "tracked files are modified in $ROOT: commit them first, or set E2E_ALLOW_DIRTY=1"
+fi
 
 RUNNER=$E/fitting/jaxENT/run_moprp_recipe_sidecars.py
 SELECT=$E/analysis/select_moprp_recipe_sidecars.py

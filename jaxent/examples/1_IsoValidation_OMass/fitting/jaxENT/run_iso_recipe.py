@@ -66,6 +66,8 @@ import time
 
 import numpy as np
 
+from jaxent.examples.common.provenance import provenance
+
 HERE = Path(__file__).resolve().parent
 EXAMPLE = HERE.parents[1]
 REPO = EXAMPLE.parents[2]
@@ -507,7 +509,7 @@ def main():
                   TARGET / "target_state_labels.npy"]
         inputs += [splits_src / f"split_{k:03d}" / f"{p}_topology.json" for k in range(N_SPLITS) for p in ("train", "val")]
         inputs += [FEATURES / f"{p}_{e}.{x}" for e in ENSEMBLES for p, x in (("features", "npz"), ("topology", "json"))]
-        manifest.update(created_utc=datetime.now(timezone.utc).isoformat(), git=git_head(),
+        manifest.update(created_utc=datetime.now(timezone.utc).isoformat(), git=git_head(), provenance=provenance(REPO),
                         optimization_code_sha256=fitting_code_sha256(), input_sha256={str(p): digest(p) for p in inputs},
                         noise=info, split_sizes={k: {p: len(v) for p, v in m.items()} for k, m in membership.items()},
                         settings=dict(S_grid=s_grid, splits_dir=str(splits_src), layout=args.layout,
@@ -533,7 +535,7 @@ def main():
                         s_indices=None if not args.s_indices else {int(s) for s in args.s_indices.split(",")},
                         n_steps=args.n_steps)
     manifest.setdefault("fit_phases", []).append(dict(utc=datetime.now(timezone.utc).isoformat(), argv=sys.argv,
-                                                      git=git_head(), n_specs=len(specs)))
+                                                      git=git_head(), provenance=provenance(REPO), n_specs=len(specs)))
     known = {s["run_id"]: s for s in manifest.get("specs", [])}
     known.update({s.run_id: dict(asdict(s), run_id=s.run_id) for s in specs})
     manifest["specs"] = sorted(known.values(), key=lambda s: s["run_id"])
