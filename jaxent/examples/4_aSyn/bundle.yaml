@@ -139,3 +139,50 @@ bundles:
     - fitting/_resPF_offset71_seqclu3_control0.25us_SigmaMSE_2000_20261208_stage1/calibration.csv
     - fitting/_resPF_offset71_seqclu3_shaw_SigmaMSE_2000_20261208/seqclu3_strat_segment_noNtip/Tris_only_SigmaMSE_seqclu3_strat_segment_noNtip_split000_maxent1.0_bvreg0.0_bvregfnL1_results.hdf5
     - fitting/_resPF_offset71_seqclu3_shaw_SigmaMSE_2000_20261208/seqclu3_strat_segment_noNtip/Tris_only_SigmaMSE_seqclu3_strat_segment_noNtip_split000_maxent1.0_bvreg0.0_bvregfnL1_config.json
+  figures:
+    version: 1
+    gdrive_id: 1aXywMuXcvvnI882y4LWGPxW529Q-3O1k
+    sha256: 1ddc2098cf7233617a277bc41096f9d5e093940aa9535de3003dd7209337acb9
+    description: 'Inputs of the chapter figures that are not in inputs or golden: per ensemble the shape-space axes
+      (I1/I3, I2/I3), the 20-component GMM cluster labels and the coarse Compact/Rod/Wavy labels with their map,
+      and the three reference structures overlaid on the shape plots. With these, `e2e.sh figures` regenerates every
+      chapter figure without the raw trajectories (the free-energy plots skip the trajectory analysis). Also the
+      golden figure data (golden_figure_data/, about 8 MB of CSV): the numbers each chapter figure plots, compared
+      through figure_data.yaml.'
+    upstream: 'data/inertia_moments_clustering.py on full Tris-MD (-> _cluster_inertia), projected with data/cluster_benchmark_ensembles.py
+      (Tris/Control truncations, Control 1.0 us) and data/project_tris_clusters.py (Shaw); all read the raw trajectories
+      (REPRODUCE.md step 3). Reference PDBs: the three structures named in _REFS_RAW of analysis/plot_feature_distributions_aSyn_conditions.py
+      (AlphaFold P37840 model, 2KKW, an AF2 frame).'
+    paths:
+    - data/_cluster_inertia/shape_axes.npy
+    - data/_cluster_inertia/cluster_labels.npy
+    - data/_cluster_inertia/coarse_cluster_labels.npy
+    - data/_cluster_inertia/coarse_cluster_map.json
+    - data/_cluster_inertia_shaw/shape_axes.npy
+    - data/_cluster_inertia_shaw/cluster_labels.npy
+    - data/_cluster_inertia_shaw/coarse_cluster_labels.npy
+    - data/_cluster_inertia_shaw/coarse_cluster_map.json
+    - data/_cluster_inertia_control/shape_axes.npy
+    - data/_cluster_inertia_control/cluster_labels.npy
+    - data/_cluster_inertia_control/coarse_cluster_labels.npy
+    - data/_cluster_inertia_control/coarse_cluster_map.json
+    - data/_cluster_inertia_tris_0.5us/shape_axes.npy
+    - data/_cluster_inertia_tris_0.5us/cluster_labels.npy
+    - data/_cluster_inertia_tris_0.5us/coarse_cluster_labels.npy
+    - data/_cluster_inertia_tris_0.5us/coarse_cluster_map.json
+    - data/_cluster_inertia_tris_0.25us/shape_axes.npy
+    - data/_cluster_inertia_tris_0.25us/cluster_labels.npy
+    - data/_cluster_inertia_tris_0.25us/coarse_cluster_labels.npy
+    - data/_cluster_inertia_tris_0.25us/coarse_cluster_map.json
+    - data/_cluster_inertia_control_0.5us/shape_axes.npy
+    - data/_cluster_inertia_control_0.5us/cluster_labels.npy
+    - data/_cluster_inertia_control_0.5us/coarse_cluster_labels.npy
+    - data/_cluster_inertia_control_0.5us/coarse_cluster_map.json
+    - data/_cluster_inertia_control_0.25us/shape_axes.npy
+    - data/_cluster_inertia_control_0.25us/cluster_labels.npy
+    - data/_cluster_inertia_control_0.25us/coarse_cluster_labels.npy
+    - data/_cluster_inertia_control_0.25us/coarse_cluster_map.json
+    - data/_aSyn/AF-P37840-F1-model_v6.pdb
+    - data/_aSyn/2kkw_1.pdb
+    - data/_aSyn/aSyn_s20_r1_msa1-127_n12700_do1_20260329_025853_protonated_max_plddt_12691.pdb
+    - golden_figure_data

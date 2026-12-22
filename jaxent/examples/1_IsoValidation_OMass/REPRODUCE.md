@@ -94,7 +94,8 @@ manifests). Then run selection again with `--runs $OUT/round2`.
 
 **6. Plots.** `$PY -I E/analysis/plot_iso_recipe_recovery.py --runs $OUT/round2` writes
 `recovery_vs_strength`, `selection_vs_strength`, `strength_scatter_sigma<s>` and `selection_bars_sigma<s>`
-(png and pdf) into `<campaign>/_selection/`. Pass `--runs` for round 1 as well to plot it.
+(png and pdf) into `<campaign>/_selection/` (or `--out`), with the plotted numbers in `figure_data/*.csv`. Pass `--runs`
+for round 1 as well to plot it.
 
 ## 4. Regression testing
 
@@ -105,7 +106,14 @@ manifests). Then run selection again with `--runs $OUT/round2`.
   identical for both layouts in an isolated install (Python 3.13.1, uv.lock).
 - **Full campaign (HPC).** `bash E/e2e.sh all` (round 1, selection, round 2), once per layout, each fit phase
   about 3 h on 10 cores. It compares the new `picks.csv` with the golden one; picks are expected identical. The
-  full-campaign pass has not been run end to end for this release.
+  full-campaign pass has not been run end to end for this release. `all` ends with `FROM=run figures`.
+- **Figures (about 30 s per layout).** `LAYOUT=residue bash E/e2e.sh figures` regenerates the round-1 and round-2
+  figures into `$OUT/figures/` and compares the numbers they plot (`figure_data/*.csv`: per-strength means and SDs,
+  priors, every final state, every pick, the bar means and SDs) with `golden_figure_data/` through `figure_data.yaml`.
+  `FROM=golden` (default) plots the golden selection tables and requires identical numbers; `FROM=run` plots this run's
+  campaigns and allows the figure tolerances (recovery 0.5 points, ESS 0.5 points, chi2 1 % relative, flags and
+  selected S exact). Regenerated from golden, the data panels are pixel-identical to the chapter PNGs (the titles have
+  since gained the layout name).
 
 ## 5. Known caveats
 

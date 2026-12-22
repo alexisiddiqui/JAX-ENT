@@ -1136,6 +1136,33 @@ def plot_shape_order_per_metric(
     print(f"Saved {out_path}")
 
 
+def save_with_figure_data(fig, out_path: Path) -> None:
+    """Save the figure and, next to it in figure_data/<stem>.csv, every hexbin value it draws (figure-level tests).
+
+    One row per drawn hexagon: panel (axes title), panel_index, x, y (hexagon centre in shape space) and value, the
+    number the colour encodes (F, dF or SD in kT; NaN where a bin is masked). Compared with the golden copy by
+    common/compare_figure_data.py (spec: ../figure_data.yaml).
+    """
+    import pandas as pd
+    from matplotlib.collections import PolyCollection
+
+    rows = []
+    for i, ax in enumerate(fig.axes):
+        for c in ax.collections:
+            arr = c.get_array() if isinstance(c, PolyCollection) else None
+            if arr is None:
+                continue
+            vals = np.ma.filled(np.ma.asarray(arr, dtype=float), np.nan)
+            off = np.asarray(c.get_offsets(), float)
+            rows += [dict(panel=ax.get_title(), panel_index=i, x=x, y=y, value=v)
+                     for (x, y), v in zip(off, vals)]
+    d = Path(out_path).parent/"figure_data"
+    d.mkdir(parents=True, exist_ok=True)
+    pd.DataFrame(rows, columns=["panel", "panel_index", "x", "y", "value"]).to_csv(
+        d/f"{Path(out_path).stem}.csv", index=False)
+    fig.savefig(out_path, dpi=300, bbox_inches="tight")
+
+
 def plot_free_energy_landscape_per_metric(
     metric_dir: Path,
     shape_axes: np.ndarray,
@@ -1230,7 +1257,7 @@ def plot_free_energy_landscape_per_metric(
     fig.suptitle(f"Free Energy Landscape — {metric_name}",
                  fontsize=13, fontweight="bold")
     out_path = output_dir / f"free_energy_landscape_{metric_name}.png"
-    fig.savefig(out_path, dpi=300, bbox_inches="tight")
+    save_with_figure_data(fig, out_path)
     plt.close(fig)
     print(f"Saved {out_path}")
 
@@ -1354,7 +1381,7 @@ def plot_free_energy_difference_per_metric(
     fig.suptitle(f"Free Energy Difference (Weighted − Unweighted) — {metric_name}",
                  fontsize=13, fontweight="bold")
     out_path = output_dir / f"free_energy_difference_{metric_name}.png"
-    fig.savefig(out_path, dpi=300, bbox_inches="tight")
+    save_with_figure_data(fig, out_path)
     plt.close(fig)
     print(f"Saved {out_path}")
 
@@ -1441,7 +1468,7 @@ def plot_free_energy_difference_vs_reference_per_metric(
     fig.suptitle(f"Free energy difference between conditions (vs {display_condition(reference)}) — {metric_name}",
                  fontsize=13, fontweight="bold")
     out_path = output_dir / f"free_energy_difference_vs_{reference}_{metric_name}.png"
-    fig.savefig(out_path, dpi=300, bbox_inches="tight")
+    save_with_figure_data(fig, out_path)
     plt.close(fig)
     print(f"Saved {out_path}")
 
@@ -1536,7 +1563,7 @@ def plot_free_energy_uncertainty_per_metric(
     fig.suptitle(f"Free Energy Uncertainty (Replicate Std Dev) — {metric_name}",
                  fontsize=13, fontweight="bold")
     out_path = output_dir / f"free_energy_uncertainty_{metric_name}.png"
-    fig.savefig(out_path, dpi=300, bbox_inches="tight")
+    save_with_figure_data(fig, out_path)
     plt.close(fig)
     print(f"Saved {out_path}")
 

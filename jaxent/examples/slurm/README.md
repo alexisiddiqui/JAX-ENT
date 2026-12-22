@@ -17,16 +17,17 @@ submits:
 | `teaa.sbatch` | array 0-1 (residue, pepsin): round 1, selection, round 2, selection | `$OUT_ROOT/teaa_<layout>` | 10 cores, 12 h |
 | `moprp.sbatch` | the chapter chain: priors, fits and intermediate selections, narrative bars | `$OUT_ROOT/moprp` | 10 cores, 24 h |
 | `asyn.sbatch` | array 0-6, one per ensemble: offset71 campaign, then selection | `$OUT_ROOT/asyn` | 10 cores, 3 h |
-| `check.sbatch` | after all three succeed: `pytest -m e2e_full` recomputes every selection and compares it with the golden tables | | 2 cores, 4 h |
+| `check.sbatch` | after all three succeed: `pytest -m e2e_full` recomputes every selection and regenerates every chapter figure, comparing them with the golden tables and the golden figure data (`figure_data.yaml`) | | 2 cores, 4 h |
 
 Each job runs the example's `e2e.sh` with `JOBS` = the cores SLURM gave it, so its commands and flags are the ones
 in that example's REPRODUCE.md. Every stage that has a golden counterpart compares against it and fails the job on a
 difference: TeaA and aSyn picks (`picks.csv`), MoPrP narrative tables and selected strengths. Logs go to
-`$OUT_ROOT/logs`.
+`$OUT_ROOT/logs`. The figure checks need the aSyn `figures` bundle tier as well; they allow the figure tolerances of
+each example's `figure_data.yaml` (for example recovery 0.5 points, free energy 0.1 kT), so a different CPU can pass.
 
 Times are from the original runs on a 10-core workstation (REPRODUCE.md, `4_aSyn/fitting/campaign_records`); adjust
 `--time` for your nodes. Memory was not measured, so no `--mem` is requested: pass one to `submit.sh` if your cluster's
-default is small. The aSyn figures need the raw trajectories, which are not bundled, so they are not part of this run.
+default is small.
 
 To check finished campaigns again without resubmitting:
 

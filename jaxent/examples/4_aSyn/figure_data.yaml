@@ -1,0 +1,41 @@
+# Figure-level regression spec for the aSyn chapter figures. Checked by common/compare_figure_data.py from
+# `bash e2e.sh figures`; new tables are relative to $OUT/figures. Golden tables: golden_figure_data/ (in the `figures`
+# bundle tier), written 2026-12-22 by `e2e.sh figures` from the golden selections; every regenerated figure was
+# pixel-identical to the chapter PNG. Tolerances agreed 2026-12-22.
+#  free_energy_<ensemble>  every drawn hexagon of the landscape, difference, difference-vs-Tris and uncertainty plots
+#                          (4 selection rules); the standard and fig 6 composites are crops of these plots
+#  md_truncations          coarse Compact/Rod/Wavy populations per split and their summary (compare_md_truncations)
+#  standard                panel E of the standard composites (coarse populations per split)
+tolerances:
+  - {columns: ["x", "y", "length_us"], exact: true}                 # hexagon centres, MD length
+  - {columns: ["value", "ddF_*"], abs: 0.1}                          # F, dF, SD of F, ddF in kT
+  - {columns: ["p_*", "prior_*"], abs: 0.01}                         # coarse state populations
+  - {columns: ["ESS*"], abs: 0.005}                                  # ESS fraction (0.5 percentage points)
+figures:
+  - name: free_energy_shaw
+    golden: golden_figure_data/free_energy/shaw/*.csv
+    new: _fitroot/_resPF_offset71_seqclu3_shaw_SigmaMSE_2000_20261208/_selection/_extracted/plots_feature_distributions_styled/figure_data/*.csv
+  - name: free_energy_tris1.0us
+    golden: golden_figure_data/free_energy/tris1.0us/*.csv
+    new: _fitroot/_resPF_offset71_seqclu3_tris1.0us_SigmaMSE_2000_20261208/_selection/_extracted/plots_feature_distributions_styled/figure_data/*.csv
+  - name: free_energy_control1.0us
+    golden: golden_figure_data/free_energy/control1.0us/*.csv
+    new: _fitroot/_resPF_offset71_seqclu3_control1.0us_SigmaMSE_2000_20261208/_selection/_extracted/plots_feature_distributions_styled/figure_data/*.csv
+  - name: free_energy_tris0.5us
+    golden: golden_figure_data/free_energy/tris0.5us/*.csv
+    new: _fitroot/_resPF_offset71_seqclu3_tris0.5us_SigmaMSE_2000_20261208/_selection/_extracted/plots_feature_distributions_styled/figure_data/*.csv
+  - name: free_energy_control0.5us
+    golden: golden_figure_data/free_energy/control0.5us/*.csv
+    new: _fitroot/_resPF_offset71_seqclu3_control0.5us_SigmaMSE_2000_20261208/_selection/_extracted/plots_feature_distributions_styled/figure_data/*.csv
+  - name: free_energy_tris0.25us
+    golden: golden_figure_data/free_energy/tris0.25us/*.csv
+    new: _fitroot/_resPF_offset71_seqclu3_tris0.25us_SigmaMSE_2000_20261208/_selection/_extracted/plots_feature_distributions_styled/figure_data/*.csv
+  - name: free_energy_control0.25us
+    golden: golden_figure_data/free_energy/control0.25us/*.csv
+    new: _fitroot/_resPF_offset71_seqclu3_control0.25us_SigmaMSE_2000_20261208/_selection/_extracted/plots_feature_distributions_styled/figure_data/*.csv
+  - name: md_truncations
+    golden: golden_figure_data/md_truncations/*.csv
+    new: md_truncations/*.csv
+  - name: standard
+    golden: golden_figure_data/standard/*.csv
+    new: standard_*/*_coarse_states_per_split.csv

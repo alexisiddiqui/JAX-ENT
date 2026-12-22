@@ -30,6 +30,7 @@ via `gdrive_id` (needs `pip install gdown`; folder: https://drive.google.com/dri
 |---|---|---|
 | inputs | `71637a2916ed421db2999090a4284e197700ee1459e6596a1100654e3eb1b20a` | features + topology for the 7 ensembles, residue targets/sigma/k_obs for 4 conditions, `seqclu3_strat_segment_noNtip` splits + `precision_measured.npz`, N_eff table, workbook (251 MB, 94 files, no trajectories) |
 | golden | `184faa4d96a8d84b4a8659d943c4a760ec9bb0714370bf33d4cb9502669b15b3` | per campaign: manifest, `_selection/{candidates,picks}.csv`, extracted weights per rule, stage-1 `fixed_bv_params.json` and `calibration.csv`; plus the smoke reference fit (65 MB, 373 files) |
+| figures | `1ddc2098cf7233617a277bc41096f9d5e093940aa9535de3003dd7209337acb9` | for the chapter figures: shape-space axes, GMM and coarse cluster labels of the 7 ensembles (`data/_cluster_inertia*`), the 3 reference PDBs, and `golden_figure_data/` (the numbers each figure plots) (18 MB, 148 files) |
 
 ```bash
 cd /tmp                                    # never run from inside the unpacked data
@@ -39,7 +40,8 @@ done                                       # add --tarball <file> to use a local
 $ISO/venv/bin/python -I -m jaxent.examples.common.bundles verify 4_aSyn inputs --root "$ISO/src"
 ```
 
-Not bundled (needed only for upstream steps 1-3 and the trajectory figures): the raw trajectories. Tris-MD and
+Not bundled (needed only for upstream steps 1-3): the raw trajectories. The chapter figures do not read them: the
+free-energy plots skip the trajectory analysis and use the shape-space files of the `figures` tier. Tris-MD and
 Control-MD (3 starting families x 3 replicates x 120 ns per condition, 108 chunks of 20 ns each) come from the lab
 cluster; assembly and the 2026-11-05 Control-MD repair are in `data/CONTROL_MD_PROVENANCE.md`. Shaw-MD is the
 separate DE Shaw collection PED00543-5 (Borthakur 2025; a99SB-disp, C36m, C22*; 3 x 30 us, 8993 frames used).
@@ -83,12 +85,14 @@ Cost column: provided = in `inputs` bundle, rerun = needs raw trajectories. Path
    --features-dir <features>`. The script defaults (`sequence_cluster`, `MSE`, Tris-MD features) are wrong for this campaign. Rules:
    `ruleD_gci` (ESS >= 10 %, fewest Sidak-flagged residues, then min F), `ruleD_gci_ens`, `val_mse_min`, `val_sigma_mse_min`. Writes
    `_selection/{candidates,picks}.csv` and `_extracted/<rule>/*_selected.npz`.
-7. **Figures** (trajectories needed). Free-energy plots per ensemble: `analysis/plot_feature_distributions_aSyn_conditions.py` (flags of
-   `fitting/campaign_records/_plot_offset_20261207.sh`; needs xtc + topology + `_cluster_inertia*`). Then `analysis/composite_tris_md_standard_aSyn.py --ensemble
+7. **Figures** (`figures` tier; no trajectories). Free-energy plots per ensemble: `analysis/plot_feature_distributions_aSyn_conditions.py`
+   (flags of `fitting/campaign_records/_plot_offset_20261207.sh`; with `--plots free_energy` the xtc, topology PDB, C-tail Rg and macro labels
+   are not read, only `shape_axes.npy`, `cluster_labels.npy` and the selected weights). Then `analysis/composite_tris_md_standard_aSyn.py --ensemble
    {tris,control,shaw}-offset71 --fit-root <root> --out <dir>` (fit quality / conditions), `analysis/compare_md_truncations_aSyn.py
    --bv-approach offset71 --fit-root <root> --out <dir>` (coarse populations; needs only `coarse_cluster_labels.npy`) and
-   `analysis/composite_fig6_truncations_aSyn.py --bv-approach offset71` (truncations; reads `fitting/` in place, no `--fit-root`).
-   `<root>` holds dirs named `_resPF_offset71_seqclu3_<name>_SigmaMSE_2000_20261208` (`e2e.sh figures` symlinks them).
+   `analysis/composite_fig6_truncations_aSyn.py --bv-approach offset71 --fit-root <root>` (truncations).
+   `<root>` holds dirs named `_resPF_offset71_seqclu3_<name>_SigmaMSE_2000_20261208`; `e2e.sh figures` builds one of symlinks under
+   `$OUT/figures/_fitroot` and writes every figure under `$OUT/figures`.
 
 ## Regression testing
 
@@ -98,6 +102,12 @@ Cost column: provided = in `inputs` bundle, rerun = needs raw trajectories. Path
 - Full (HPC): `bash e2e.sh campaign` then `bash e2e.sh select`; `picks.csv` per ensemble must equal golden (text columns exactly, numbers rtol 1e-6).
   The GCI picks are expected identical; the 144 raw fits per campaign are not bundled, only the selected weights. `ENSEMBLES="shaw"` limits a run;
   `E2E_DRY_RUN=1` prints the commands.
+- Figures (about 3 min, local; needs the `figures` tier): `bash e2e.sh figures` regenerates every chapter figure (free-energy
+  plots of the 7 ensembles x 4 rules, truncation populations, the three standard composites, fig 6) under `$OUT/figures`
+  and compares the numbers they plot with `golden_figure_data/` through `figure_data.yaml`: every drawn hexagon (F, dF, SD in kT),
+  the coarse populations and ddF per split, composite panel E. `FROM=golden` (default) plots the golden selections and requires
+  identical numbers (all regenerated figures were pixel-identical to the chapter PNGs, 2026-12-22); `FROM=run` plots this run's
+  campaigns within the figure tolerances (F/dF/ddF 0.1 kT, populations 0.01, ESS 0.5 points). `all` ends with `FROM=run figures`.
 
 ## Caveats
 

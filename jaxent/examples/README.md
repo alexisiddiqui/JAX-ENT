@@ -30,9 +30,11 @@ The smoke stage of every example is bitwise identical to the saved campaign resu
 ## Regression tests
 
 With all bundles unpacked, `pytest -m e2e_smoke` runs the smoke stage of every example (TeaA residue and pepsin,
-MoPrP, aSyn; about 6 min on 10 cores). The full campaigns run on SLURM with
+MoPrP, aSyn; about 6 min on 10 cores), bitwise against the golden runs. `pytest -m e2e_figures` regenerates every
+chapter figure from the golden selections (about 5 min) and compares the numbers each figure plots with the golden
+figure data (`<example>/figure_data.yaml`, `common/compare_figure_data.py`). The full campaigns run on SLURM with
 [slurm/submit.sh](slurm/README.md), which ends with `pytest -m e2e_full`: every selection is recomputed from the new
-fits and compared with the golden tables. `e2e.sh` refuses to run with modified tracked files
+fits and compared with the golden tables, and every figure is regenerated and checked within its tolerances. `e2e.sh` refuses to run with modified tracked files
 (`E2E_ALLOW_DIRTY=1` overrides), and the run manifests record the command line, package versions and git state
 (`common/provenance.py`).
 

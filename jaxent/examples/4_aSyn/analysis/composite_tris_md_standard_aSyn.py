@@ -26,6 +26,9 @@ import matplotlib.pyplot as plt  # noqa: E402
 import numpy as np  # noqa: E402
 import pandas as pd  # noqa: E402
 
+import sys  # noqa: E402
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))   # sibling module, also under python -I
 from compare_md_truncations_aSyn import (  # noqa: E402
     CONDITIONS, DATA, FIT, LOSSES, RULES, SPLIT, STATE_COLOURS, STATES, TITLE_KEEP, selector_text)
 from jaxent.examples.common.plotting.composite import (  # noqa: E402

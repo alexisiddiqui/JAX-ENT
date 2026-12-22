@@ -1,0 +1,18 @@
+# Figure-level regression spec for the MoPrP narrative figures (analysis/plot_moprp_narrative_bars.py: every dot is
+# a row of narrative_folds.csv, every bar and error bar a column of narrative_summary.csv). Checked by
+# common/compare_figure_data.py from `bash e2e.sh plot`. Golden tables: the golden bundle's
+# analysis/_moprp_narrative_bars_20261130. Tolerances agreed 2026-12-22; ESS is a fraction here (0.005 = 0.5
+# percentage points).
+tolerances:
+  - {columns: ["*_rec*"], abs: 0.5}                     # recovery, percentage points
+  - {columns: ["*_ESS*"], abs: 0.005}                   # ESS fraction
+  - {columns: ["*_ho_chi2*"], rel: 0.01}                # held-out chi2 per cell, 1 % relative
+  - {columns: ["*_ho_n_flags*"], exact: true}           # Sidak flag counts (and their fold means)
+  - {columns: ["*_KL_*"], abs: 0.01}                    # KL(w || prior), KL(w || uniform)
+figures:
+  - name: narrative_folds
+    golden: analysis/_moprp_narrative_bars_20261130/narrative_folds.csv
+    new: plot/_moprp_narrative_bars_20261130/narrative_folds.csv
+  - name: narrative_summary
+    golden: analysis/_moprp_narrative_bars_20261130/narrative_summary.csv
+    new: plot/_moprp_narrative_bars_20261130/narrative_summary.csv

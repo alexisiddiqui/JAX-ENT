@@ -14,6 +14,7 @@ Pages (in <campaign>/_selection, or --out):
   strength_scatter_sigma<s>  columns ensemble; rows recovery, ESS, chi2/cell (filled held-out, open training) vs S,
                              every final state as a point
   selection_bars_sigma<s>    columns recovery, ESS, held-out chi2/cell; x = selection approach, one bar per ensemble
+  figure_data/*.csv          the plotted numbers (write_figure_data), for figure-level regression tests
 
 Second-round campaigns (manifest settings "prior", 2026-12-05): the S = 0 reference is the pooled prior p0, the fit
 objective reads KL(w || p0), and the title says that held-out scores are not independent of the data (the pooled picks
@@ -285,6 +286,44 @@ def bars_page(picks, sigma, run_name, path):
     save(fig, path)
 
 
+FIG_METRICS = ("rec", "ESS", "ho_chi2", "n_flags", "train_chi2")
+
+
+def write_figure_data(cand, picks, out):
+    """The numbers the pages plot, in their native units (ESS as a fraction), to <out>/figure_data/*.csv.
+
+    paths      mean and SD over replicates of each final-state metric per (ensemble, sigma, S): the path-page lines and
+               bands and the scatter-page means
+    priors     the S = 0 reference (mean over replicates) per (ensemble, sigma): the dashed lines
+    points     every final state: the faint paths and the scatter dots
+    picks      every pick of every selection approach: the markers on the paths and the dots on the bars
+    pick_bars  mean and SD (ddof 1) over replicates of each approach's picks: the bars and error bars
+    Compared with the golden copy by common/compare_figure_data.py (spec: ../figure_data.yaml).
+    """
+    d = out/"figure_data"
+    d.mkdir(parents=True, exist_ok=True)
+    fin, prior = cand[cand.kind == "final"], cand[cand.kind == "prior"]
+    cell = ["ensemble", "sigma"]
+    st = fin.groupby(cell+["S"])[list(FIG_METRICS)].agg(["mean", "std"])
+    st.columns = [f"{m}_{a}" for m, a in st.columns]
+    st.reset_index().to_csv(d/"paths.csv", index=False)
+    pr = prior.groupby(cell)[list(FIG_METRICS)].mean().add_suffix("_mean")
+    pr.reset_index().to_csv(d/"priors.csv", index=False)
+    fin.sort_values(cell+["seed", "split", "S"])[cell+["seed", "split", "S", *FIG_METRICS]].to_csv(
+        d/"points.csv", index=False)
+    keep = ["rule", *cell, "seed", "split", "S", "kind", "rec", "ESS", "ho_chi2", "n_flags"]
+    picks.sort_values(["rule", *cell, "seed", "split"])[keep].to_csv(d/"picks.csv", index=False)
+    rows = []
+    for (rule, ens, sigma), g in picks.groupby(["rule", *cell]):
+        row = dict(rule=rule, ensemble=ens, sigma=sigma, n=len(g))
+        for m in ("rec", "ESS", "ho_chi2"):
+            v = g[m].to_numpy(float)
+            row[f"{m}_mean"], row[f"{m}_sd"] = v.mean(), (v.std(ddof=1) if v.size > 1 else 0.0)
+        rows.append(row)
+    pd.DataFrame(rows).to_csv(d/"pick_bars.csv", index=False)
+    print(f"Saved {d}/{{paths,priors,points,picks,pick_bars}}.csv")
+
+
 def save(fig, path):
     for ext in ("png", "pdf"):            # stem may contain dots (sigma0.01): append, never with_suffix
         fig.savefig(f"{path}.{ext}", dpi=150, bbox_inches="tight")
@@ -315,6 +354,7 @@ def main():
         TITLE = (TITLE.replace("TeaA ISO control,", "TeaA ISO control round 2,")
                  .replace(r"\mathrm{KL}(w\,\Vert\,u)", r"\mathrm{KL}(w\,\Vert\,p_0)")
                  + f"; $p_0$ = pooled round-1 {rule} picks (held-out scores not independent)")
+    write_figure_data(cand, picks, out)
     with plt.rc_context(COMPOSITE_RC):
         path_page(cand, picks, ("rec", "ESS"), runs.name, out/"recovery_vs_strength")
         path_page(cand, picks, ("ho_chi2", "n_flags"), runs.name, out/"selection_vs_strength")

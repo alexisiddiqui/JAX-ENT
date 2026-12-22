@@ -256,3 +256,6 @@ artifacts/
 
 # Local data of the archived ATLAS_BV experiment (code on the archive branch)
 /jaxent/examples/ATLAS_BV/
+
+# aSyn golden figure data: shipped in the 4_aSyn `figures` bundle tier, not in git
+/jaxent/examples/4_aSyn/golden_figure_data/

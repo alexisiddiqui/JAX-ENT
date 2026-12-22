@@ -11,11 +11,12 @@
 #   fits       the chapter fit chain into $OUT/campaign (fit -> select -> p1-prior -> fit -> select -> p2-prior ->
 #              fit -> select: later arms need the earlier selections).  ~13 h at JOBS=10 (see REPRODUCE.md).
 #   select     the four selections behind the narrative bars, from the fits already in $OUT/campaign.
-#   plot       narrative bars; GOLDEN=1 (default) reads the golden selection CSVs, GOLDEN=0 reads $OUT/analysis.
+#   plot       narrative bars and their plotted numbers against figure_data.yaml; GOLDEN=1 (default) reads the golden
+#              selection CSVs (numbers must be identical), GOLDEN=0 reads $OUT/analysis (figure tolerances). Alias: figures.
 #   all        hierarchy (if the study tier is present), priors, fits (incl. selects), plot with GOLDEN=0.
 #
 # Env: PY (default python; always called with -I), OUT (required, absolute, outside the repo), JOBS (default 10),
-#      GOLDEN (plot, default 1), TOL (relative tolerance of the plot csv diff, default 1e-9), E2E_DRY_RUN=1 (print only),
+#      GOLDEN (plot, default 1), E2E_DRY_RUN=1 (print only),
 #      E2E_ALLOW_DIRTY=1 (run with modified tracked files).
 set -euo pipefail
 
@@ -28,7 +29,6 @@ PYBIN=${PY:-python}
 PYI=("$PYBIN" -I)
 JOBS=${JOBS:-10}
 GOLDEN=${GOLDEN:-1}
-TOL=${TOL:-1e-9}
 DRY=${E2E_DRY_RUN:-0}
 STAGE=${1:-}
 
@@ -113,21 +113,6 @@ for f in files:
 if bad or not files:
     sys.exit(f"npz MISMATCH in {new}: {bad or 'no golden files'}")
 print(f"npz OK: {new.name}: {len(files)} arrays files identical")
-PYEOF
-}
-cmp_csv() {         # new golden : same shape/columns, strings equal, numbers within TOL (relative)
-  printf '+ compare csv %s vs %s (rtol %s)\n' "$1" "$2" "$TOL"; [[ $DRY == 1 ]] && return 0
-  "${PYI[@]}" - "$1" "$2" "$TOL" <<'PYEOF'
-import sys
-import numpy as np, pandas as pd
-a, b, tol = pd.read_csv(sys.argv[1]), pd.read_csv(sys.argv[2]), float(sys.argv[3])
-if list(a.columns) != list(b.columns) or a.shape != b.shape:
-    sys.exit(f"csv MISMATCH shape/columns {a.shape} vs {b.shape}")
-bad = [c for c in b.columns if not (np.allclose(a[c], b[c], rtol=tol, atol=tol, equal_nan=True)
-       if pd.api.types.is_numeric_dtype(b[c]) else a[c].astype(str).equals(b[c].astype(str)))]
-if bad:
-    sys.exit(f"csv MISMATCH in columns {bad}")
-print(f"csv OK: {sys.argv[1].rsplit('/', 1)[-1]} ({a.shape[0]} rows x {a.shape[1]} cols)")
 PYEOF
 }
 cmp_hier() {        # built_tree tracked_dir cumulative_built cumulative_ref
@@ -262,8 +247,11 @@ do_plot() {
     run mkdir -p "$st/$d"; run cp "$src/$d/selection.csv" "$st/$d/"
   done
   run "${PYI[@]}" "$st/plot_moprp_narrative_bars.py" --output-dir "$OUT/plot/$D_BARS"
-  cmp_csv "$OUT/plot/$D_BARS/narrative_folds.csv" "$GANA/$D_BARS/narrative_folds.csv"
-  cmp_csv "$OUT/plot/$D_BARS/narrative_summary.csv" "$GANA/$D_BARS/narrative_summary.csv"
+  # the plotted numbers against golden (figure_data.yaml): identical from the golden selections, within the figure
+  # tolerances from this run's own
+  local exact=(); [[ $GOLDEN == 1 ]] && exact=(--exact)
+  run "${PYI[@]}" -m jaxent.examples.common.compare_figure_data "$E/figure_data.yaml" --golden-root "$E" \
+    --new-root "$OUT" "${exact[@]}"
   echo "PLOT PASSED"
 }
 GOLD_SRC_LABEL=$GOLDEN
@@ -274,7 +262,7 @@ case $STAGE in
   priors)    verify_tier inputs; do_priors "$CAMP" ;;
   fits)      verify_tier inputs; do_fits ;;
   select)    verify_tier inputs; do_select ;;
-  plot)      do_plot ;;
+  plot|figures) do_plot ;;
   all)       verify_tier inputs
              if [[ -d $ROOT/artifacts/recovery_gulf_20261103 || $DRY == 1 ]]; then do_hierarchy
              else echo "study tier not unpacked: skipping hierarchy (tracked p0_hierarchy.json is used)"; fi

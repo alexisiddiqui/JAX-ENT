@@ -1,0 +1,17 @@
+# Figure-level regression spec for the TeaA figures (analysis/plot_iso_recipe_recovery.py, write_figure_data).
+# Checked by common/compare_figure_data.py from `bash e2e.sh figures`. Golden tables: golden_figure_data/, written
+# from the four chapter campaigns' _selection tables. Tolerances agreed 2026-12-22; ESS is a fraction here (0.005 =
+# 0.5 percentage points).
+tolerances:
+  - {columns: ["sigma", "S"], exact: true}                    # grid coordinates and selected strengths
+  - {columns: ["rec*"], abs: 0.5}                             # recovery, percentage points
+  - {columns: ["ESS*"], abs: 0.005}                           # ESS fraction
+  - {columns: ["ho_chi2*", "train_chi2*"], rel: 0.01}         # chi2 per cell, 1 % relative
+  - {columns: ["n_flags*"], exact: true}                      # Sidak flag counts (and their means)
+figures:
+  - name: round1
+    golden: golden_figure_data/round1_{layout}/*.csv
+    new: figures/round1_{layout}/figure_data/*.csv
+  - name: round2
+    golden: golden_figure_data/round2_{layout}/*.csv
+    new: figures/round2_{layout}/figure_data/*.csv

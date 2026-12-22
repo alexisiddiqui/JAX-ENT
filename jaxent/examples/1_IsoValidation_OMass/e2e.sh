@@ -1,7 +1,11 @@
 #!/usr/bin/env bash
 # End-to-end reproduction of the TeaA synthetic-recovery recipe (see REPRODUCE.md).
 #
-#   OUT=/abs/scratch/dir PY=/path/to/venv/bin/python bash e2e.sh smoke|round1|select|round2|all
+#   OUT=/abs/scratch/dir PY=/path/to/venv/bin/python bash e2e.sh smoke|round1|select|round2|figures|all
+#
+#   figures  regenerate the chapter figures and compare the plotted numbers (figure_data.yaml) with golden_figure_data/:
+#            FROM=golden (default) from the golden selection tables, values must be identical; FROM=run from
+#            $OUT/round{1,2}_$LAYOUT (after round1/select/round2), within the figure tolerances. `all` ends with it.
 #
 # Env: PY (default python, always called with -I), OUT (required, absolute, outside the repo),
 #      JOBS (default 10), LAYOUT (residue|pepsin, default residue), E2E_DRY_RUN=1 (print, do not run),
@@ -26,7 +30,7 @@ SELECT=$E/analysis/select_iso_recipe.py
 PLOT=$E/analysis/plot_iso_recipe_recovery.py
 
 die() { echo "e2e: $*" >&2; exit 2; }
-[[ $MODE =~ ^(smoke|round1|select|round2|all)$ ]] || die "usage: bash e2e.sh smoke|round1|select|round2|all"
+[[ $MODE =~ ^(smoke|round1|select|round2|figures|all)$ ]] || die "usage: bash e2e.sh smoke|round1|select|round2|figures|all"
 [[ -n $OUT ]] || die "OUT (absolute output root) is required"
 [[ $OUT = /* ]] || die "OUT must be an absolute path"
 OUT=$(realpath -m "$OUT")
@@ -172,10 +176,25 @@ do_round2() {
   compare_picks "$c" "$G2"
 }
 
+do_figures() {   # FROM=golden|run, see the header
+  local from=${FROM:-golden} exact=() r c
+  [[ $from =~ ^(golden|run)$ ]] || die "FROM must be golden or run"
+  check_bundles "$([[ $from == golden ]] && echo 1 || echo 0)"
+  for r in 1 2; do
+    if [[ $from == golden ]]; then c=$ISC/$([[ $r == 1 ]] && echo "$G1" || echo "$G2"); else c=$OUT/round${r}_$LAYOUT; fi
+    [[ $DRY == 1 || -f $c/_selection/candidates.csv ]] || die "no selection tables in $c (run round$r and select first)"
+    run "$PY" -I "$PLOT" --runs "$c" --out "$OUT/figures/round${r}_$LAYOUT"
+  done
+  [[ $from == golden ]] && exact=(--exact)
+  run "$PY" -I -m jaxent.examples.common.compare_figure_data "$E/figure_data.yaml" --golden-root "$E" \
+    --new-root "$OUT" --var "layout=$LAYOUT" "${exact[@]}"
+}
+
 case $MODE in
   smoke)  do_smoke ;;
   round1) do_round1 ;;
   select) do_select ;;
   round2) do_round2 ;;
-  all)    do_round1; do_select; do_round2 ;;
+  figures) do_figures ;;
+  all)    do_round1; do_select; do_round2; FROM=run do_figures ;;
 esac

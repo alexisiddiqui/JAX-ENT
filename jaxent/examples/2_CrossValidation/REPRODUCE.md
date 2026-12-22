@@ -118,9 +118,13 @@ E2E_DRY_RUN=1 bash .../e2e.sh all                         # print every command 
   `python -I -m jaxent.examples.common.compare_runs` (weights, parameters, losses and the full trajectory, bitwise).
   Then `p1-prior` / `p2-prior` run from the golden selection csvs and the produced `p0/hierC_p1`, `p0/hierC_p2` npz arrays
   are compared with golden. Verified bitwise identical in an isolated install (Python 3.13.1, uv.lock). Exits non-zero on mismatch.
-- `plot`: regenerates `narrative_folds.csv` / `narrative_summary.csv` and diffs them with golden (rtol `TOL`, default 1e-9).
+- `plot` (alias `figures`): regenerates the narrative figures and compares their plotted numbers (`narrative_folds.csv`,
+  `narrative_summary.csv`) with golden through `figure_data.yaml`: identical with `GOLDEN=1`, within the figure tolerances
+  with `GOLDEN=0`.
 - `hierarchy`: rebuilt `p0_hierarchy.json` (ignoring `built_utc`), p0/indicator txt files and `state_ratios_cumulative.json` equal the tracked/bundled copies.
-- Full run on HPC: `all`, then compare `$OUT/analysis/*/selection.csv` with golden. Expect close, not bitwise, agreement across CPU types.
+- Full run on HPC: `all` (ends with `plot` at `GOLDEN=0`, so the narrative numbers are checked within the figure tolerances:
+  recovery 0.5 points, ESS 0.5 points, chi2 1 % relative, flags exact, KL 0.01); `pytest -m e2e_full` also requires the
+  selected strengths of the four selections to equal golden. Expect close, not bitwise, agreement across CPU types.
 
 ## 6. Caveats
 

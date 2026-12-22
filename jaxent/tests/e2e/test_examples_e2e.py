@@ -3,10 +3,13 @@
 Both kinds drive the examples' own `e2e.sh` scripts, which hold the exact flags and the golden comparisons:
 
     pytest -m e2e_smoke     # minutes: one fit per example, bitwise against the golden bundle
+    pytest -m e2e_figures   # minutes: every chapter figure regenerated from the golden selections; the numbers each
+                            # figure plots must equal the golden figure data (figure_data.yaml per example)
     E2E_FULL_OUT=/abs/dir pytest -m e2e_full
                             # after the full campaigns ran into that directory (jaxent/examples/slurm/): recompute
-                            # the selections and compare them with the golden tables; E2E_FULL_STRICT=1 turns
-                            # missing outputs or bundles into failures instead of skips
+                            # the selections, regenerate the figures and compare both with golden (figures within
+                            # the figure tolerances of figure_data.yaml); E2E_FULL_STRICT=1 turns missing outputs or
+                            # bundles into failures instead of skips
 
 Needs the examples' `inputs` and `golden` bundles unpacked into the repository (jaxent/examples/README.md, "Data");
 a test is skipped when its bundles are missing. Commands run with this interpreter (`PY=sys.executable`), so jaxent
@@ -71,6 +74,19 @@ def missing(reason):
     pytest.skip(reason)
 
 
+FIGURE_TIERS = {TEAA: ("inputs", "golden"), MOPRP: ("inputs", "golden"), ASYN: ("inputs", "golden", "figures")}
+
+
+@pytest.mark.e2e_figures
+@pytest.mark.parametrize("case", list(CASES))
+def test_figures(case, tmp_path):
+    example, env = CASES[case]
+    if not bundles_present(example, FIGURE_TIERS[example]):
+        pytest.skip(f"{example}: bundles {FIGURE_TIERS[example]} not unpacked")
+    stdout = run_e2e(example, "figures", tmp_path / case, {**env, "FROM": "golden", "GOLDEN": "1"})
+    assert "FIGURE DATA MATCHES" in stdout
+
+
 def full_out(case):
     root = os.environ.get("E2E_FULL_OUT")
     if not root:
@@ -97,13 +113,27 @@ def test_full_teaa(case, round_):
 
 
 @pytest.mark.e2e_full
+@pytest.mark.parametrize("case", ["teaa_residue", "teaa_pepsin"])
+def test_full_teaa_figures(case):
+    out = full_out(case)
+    example, env = CASES[case]
+    for r in ("round1", "round2"):
+        if not (out / f"{r}_{env['LAYOUT']}" / "_selection" / "picks.csv").exists():
+            missing(f"{r} not selected in {out}")
+    if not bundles_present(example):
+        missing(f"{example}: inputs/golden bundles not unpacked")
+    stdout = run_e2e(example, "figures", out, {**env, "FROM": "run"})
+    assert "FIGURE DATA MATCHES" in stdout
+
+
+@pytest.mark.e2e_full
 def test_full_moprp():
     out = full_out("moprp")
     if not (out / "campaign" / "manifest.json").exists():
         missing(f"campaign not run: {out / 'campaign'}")
     if not bundles_present(MOPRP):
         missing(f"{MOPRP}: inputs/golden bundles not unpacked")
-    # the narrative bars from this run's own selections, compared with the golden tables
+    # the narrative bars from this run's own selections; their plotted numbers within the figure tolerances
     stdout = run_e2e(MOPRP, "plot", out, {"GOLDEN": "0"})
     assert "PLOT PASSED" in stdout
     # and the selected strengths themselves, exactly (names: D_POOL D_P1 D_NOSOFT D_P2 of e2e.sh)
@@ -126,3 +156,14 @@ def test_full_asyn():
         missing(f"{ASYN}: inputs/golden bundles not unpacked")
     stdout = run_e2e(ASYN, "select", out, {})
     assert "PICKS DIFFER" not in stdout and "PICKS IDENTICAL" in stdout
+
+
+@pytest.mark.e2e_full
+def test_full_asyn_figures():
+    out = full_out("asyn")
+    if not list(out.glob("_resPF_offset71_seqclu3_*_SigmaMSE_2000/_selection/picks.csv")):
+        missing(f"campaigns not selected: no picks in {out}")
+    if not bundles_present(ASYN, FIGURE_TIERS[ASYN]):
+        missing(f"{ASYN}: bundles {FIGURE_TIERS[ASYN]} not unpacked")
+    stdout = run_e2e(ASYN, "figures", out, {"FROM": "run"})
+    assert "FIGURE DATA MATCHES" in stdout
