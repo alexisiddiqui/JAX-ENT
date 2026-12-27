@@ -3,7 +3,7 @@ import numpy as np
 import pandas as pd
 import yaml
 
-from jaxent.examples.common.compare_figure_data import compare_tables, main
+from jaxent.examples.common.compare_figure_data import compare_figure, compare_tables, main
 
 RULES = [{"columns": ["S"], "exact": True}, {"columns": ["rec*"], "abs": 0.5}, {"columns": ["chi2*"], "rel": 0.01}]
 
@@ -65,3 +65,23 @@ def test_cli_with_globs_and_vars(tmp_path):
     assert main(args) == 1
     (new / "t2.csv").unlink()
     assert main(args) == 1                                    # a golden table with no new counterpart fails
+
+
+def test_listed_rows_and_tables_are_noted_not_failed_unless_exact():
+    spec = dict(tolerances=RULES)
+    new, in_a, in_b = table(rec=(0, 99.0)), dict(listed_rows={"label": "a"}), dict(listed_rows={"label": "b"})
+    assert compare_figure(new, table(), {}, spec)[0] != []
+    assert compare_figure(new, table(), in_b, spec)[0] != []                 # the change is in a required row
+    for fig in (in_a, dict(listed=True)):
+        problems, notes = compare_figure(new, table(), fig, spec)
+        assert problems == [] and any("rec" in n for n in notes)
+        assert compare_figure(new, table(), fig, spec, exact=True)[0] != []
+    assert compare_figure(table().iloc[1:], table(), in_a, spec) == ([], compare_tables(
+        table().iloc[:0], table().iloc[:1], RULES))                          # a missing listed row is still reported
+
+
+def test_exact_abs_allows_rounding_only():
+    spec = dict(tolerances=RULES, exact_abs=1e-12)
+    assert compare_figure(table(rec=(0, 90 + 1e-13)), table(), {}, spec, exact=True) == ([], [])
+    assert compare_figure(table(rec=(0, 90 + 1e-10)), table(), {}, spec, exact=True)[0] != []
+    assert compare_figure(table(rec=(0, 90 + 1e-13)), table(), {}, dict(tolerances=RULES), exact=True)[0] != []

@@ -15,11 +15,15 @@ Every chapter figure script writes the values it plots to a CSV next to the imag
         golden: fitting/.../_selection/figure_data/recovery_vs_strength.csv    # relative to --golden-root
         new: figures/{layout}/recovery_vs_strength.csv                          # relative to --new-root
         keys: [ensemble, sigma, S]          # optional: sort both tables by these before comparing
+        listed_rows: {rule: oracle}         # optional: differences in these rows are printed but do not fail
+        listed: true                        # optional: the same for the whole table
+    exact_abs: 1.0e-12     # optional: rounding allowed by --exact (default 0)
 
 Paths may hold {name} fields filled from --var, and glob patterns that must match the same set of file names on
 both sides. Non-float columns (labels, integer counts) must be equal. Float columns must have NaN in the same rows
 and agree within the tolerance elsewhere (abs: |new - golden| <= abs; rel: <= rel * |golden|). --exact ignores the
-tolerances and requires equality, for regenerations from identical inputs. Exit code 0 when every table passes.
+tolerances and the listed rows and tables, and requires equality everywhere (to exact_abs), for regenerations from
+identical inputs. Exit code 0 when every table passes.
 """
 import argparse
 import fnmatch
@@ -38,7 +42,7 @@ def tolerance_for(column, rules):
     return None
 
 
-def compare_tables(new, gold, rules, exact=False, keys=None):
+def compare_tables(new, gold, rules, exact=False, keys=None, exact_abs=0.0):
     """List of problems (empty when the tables agree)."""
     if list(new.columns) != list(gold.columns):
         return [f"columns differ: new {list(new.columns)} vs golden {list(gold.columns)}"]
@@ -60,7 +64,7 @@ def compare_tables(new, gold, rules, exact=False, keys=None):
         m = ~np.isnan(y)
         d = np.abs(x[m] - y[m])
         if exact:
-            if d.size and d.max() > 0:
+            if d.size and d.max() > exact_abs:
                 problems.append(f"{c}: not identical, max |d| {d.max():.3g}")
             continue
         rule = tolerance_for(c, rules)
@@ -79,6 +83,28 @@ def compare_tables(new, gold, rules, exact=False, keys=None):
     return problems
 
 
+def split_listed(table, listed_rows):
+    """(required rows, listed rows) of a table; `listed_rows` maps columns to the value that marks a listed row."""
+    listed = pd.Series(bool(listed_rows), index=table.index)
+    for column, value in (listed_rows or {}).items():
+        listed &= table[column] == value
+    return tuple(table[m].reset_index(drop=True) for m in (~listed, listed))
+
+
+def compare_figure(new, gold, fig, spec, exact=False):
+    """(problems, notes) for one table of a figure entry; notes are the differences that do not fail."""
+    rules, keys = spec.get("tolerances", []), fig.get("keys")
+    if exact:
+        return compare_tables(new, gold, rules, True, keys, float(spec.get("exact_abs", 0.0))), []
+    if fig.get("listed"):
+        return [], compare_tables(new, gold, rules, False, keys)
+    if not fig.get("listed_rows") or list(new.columns) != list(gold.columns):
+        return compare_tables(new, gold, rules, False, keys), []
+    (new, new_listed), (gold, gold_listed) = (split_listed(t, fig["listed_rows"]) for t in (new, gold))
+    return (compare_tables(new, gold, rules, False, keys),
+            compare_tables(new_listed, gold_listed, rules, False, keys))
+
+
 def expand(root, pattern):
     return sorted(root.glob(pattern)) if any(ch in pattern for ch in "*?[") else [root / pattern]
 
@@ -94,7 +120,6 @@ def main(argv=None) -> int:
     args = ap.parse_args(argv)
     spec = yaml.safe_load(args.spec.read_text())
     fields = dict(v.split("=", 1) for v in args.var)
-    rules = spec.get("tolerances", [])
     n_ok = n_bad = 0
     for fig in spec["figures"]:
         if args.only and fig["name"] not in args.only:
@@ -111,7 +136,7 @@ def main(argv=None) -> int:
             n_bad += 1
             continue
         for g, n in zip(golds, news):
-            problems = compare_tables(pd.read_csv(n), pd.read_csv(g), rules, args.exact, fig.get("keys"))
+            problems, notes = compare_figure(pd.read_csv(n), pd.read_csv(g), fig, spec, args.exact)
             label = f"{fig['name']}/{g.name}" if len(golds) > 1 else fig["name"]
             if problems:
                 n_bad += 1
@@ -121,6 +146,8 @@ def main(argv=None) -> int:
             else:
                 n_ok += 1
                 print(f"ok   {label} ({len(pd.read_csv(g))} rows{', exact' if args.exact else ''})")
+            for p in notes:
+                print(f"    note (does not fail) {p}")
     print(f"FIGURE DATA {'MATCHES' if n_bad == 0 else 'DIFFERS'}: {n_ok} tables ok, {n_bad} failed")
     return 0 if n_bad == 0 and n_ok > 0 else 1
 

@@ -8,7 +8,7 @@ bundles; this page lists every step, what the bundle provides and what must be r
 ## Environment
 
 Python 3.13.1, pinned to `uv.lock` (JAX 0.4.35, CPU). Plain `pip install .` pulls a newer JAX and will not reproduce
-bitwise. (`calibrate_bv_scale_aSyn.py` failed on 3.13 until the f-string fix on this branch.)
+the numbers. (`calibrate_bv_scale_aSyn.py` failed on 3.13 until the f-string fix on this branch.)
 
 ```bash
 ISO=/abs/path/outside/repo/iso
@@ -21,16 +21,23 @@ VIRTUAL_ENV=$ISO/venv uv pip install -q -r "$ISO/requirements.lock.txt"
 
 Run everything with `$ISO/venv/bin/python -I` from a directory outside the checkout (the scripts resolve their own paths).
 
+**Shrinking optimiser step (2026-12-26).** The fits shrink the frame-weight step along a cosine from 0.1 to 1 % of it
+(`--frame-step-decay-final 0.01`, set by `run_two_stage_BV_aSyn_conditions.py`). With a constant step the fits never
+settle, and rounding differences between processor types grow into different picks. The `golden` bundle (version 2)
+comes from these fits, run on an AVX-512 node. The thesis chapter text and figures of 2026-12-21 quote the earlier
+constant-step fits (version 1, in the git history of `bundle.yaml`), so some quoted numbers differ slightly from this
+bundle; 5 of the 336 selected strengths change, 1 of them under a GCI rule (`ruleD_gci_ens`).
+
 ## Data
 
-Bundles are defined in `bundle.yaml`; tarballs `4_aSyn-<tier>-v1.tar.gz`. `unpack` downloads them from Google Drive
+Bundles are defined in `bundle.yaml`; tarballs `4_aSyn-<tier>-v<version>.tar.gz`. `unpack` downloads them from Google Drive
 via `gdrive_id` (needs `pip install gdown`; folder: https://drive.google.com/drive/folders/1_VKVyjodQPiDM-1aA2BsYHvgv4j0hwMe); Zenodo later.
 
 | tier | sha256 | contents |
 |---|---|---|
 | inputs | `71637a2916ed421db2999090a4284e197700ee1459e6596a1100654e3eb1b20a` | features + topology for the 7 ensembles, residue targets/sigma/k_obs for 4 conditions, `seqclu3_strat_segment_noNtip` splits + `precision_measured.npz`, N_eff table, workbook (251 MB, 94 files, no trajectories) |
-| golden | `184faa4d96a8d84b4a8659d943c4a760ec9bb0714370bf33d4cb9502669b15b3` | per campaign: manifest, `_selection/{candidates,picks}.csv`, extracted weights per rule, stage-1 `fixed_bv_params.json` and `calibration.csv`; plus the smoke reference fit (65 MB, 373 files) |
-| figures | `1ddc2098cf7233617a277bc41096f9d5e093940aa9535de3003dd7209337acb9` | for the chapter figures: shape-space axes, GMM and coarse cluster labels of the 7 ensembles (`data/_cluster_inertia*`), the 3 reference PDBs, and `golden_figure_data/` (the numbers each figure plots) (18 MB, 148 files) |
+| golden (version 2) | `8c5b58e9b64aac7802ef8cfbe802ee49d649166cb98d0b4bdf4bbd9fd7116aee` | per campaign: manifest, `_selection/{candidates,picks}.csv`, extracted weights per rule, stage-1 `fixed_bv_params.json` and `calibration.csv`; plus the smoke reference fit (65 MB, 373 files) |
+| figures (version 2) | `f1600eb5226b9d0d7fe546cf1740ae2bf98ff931db30b25936defd81f36c30a5` | for the chapter figures: shape-space axes, GMM and coarse cluster labels of the 7 ensembles (`data/_cluster_inertia*`), the 3 reference PDBs, and `golden_figure_data/` (the numbers each figure plots) (18 MB, 148 files) |
 
 ```bash
 cd /tmp                                    # never run from inside the unpacked data
@@ -76,7 +83,7 @@ Cost column: provided = in `inputs` bundle, rerun = needs raw trajectories. Path
 5. **Campaigns** (rerun from bundle). Seven, one per ensemble, 4 conditions x 12 strengths x 3 splits = 144 fits each:
    `python fitting/run_two_stage_BV_aSyn_conditions.py --stage1 scale20-80 --bv-approach offset --anchor 71-76 --loss SigmaMSE
    --precision-name precision_measured.npz --split-type seqclu3_strat_segment_noNtip --features-dir <features> --n-steps 2000
-   --jobs 10 --out <out>` (reverse-KL, inner step 0.1). Strengths `SCALE_MAXENT` = 0.3 0.5 0.7 1 1.5 2 3 4 6 10 20 50, identical to
+   --jobs 10 --out <out>` (reverse-KL, inner step 0.1 shrinking to 0.001). Strengths `SCALE_MAXENT` = 0.3 0.5 0.7 1 1.5 2 3 4 6 10 20 50, identical to
    the list in the chapter and in each golden `scale_campaign_manifest.json`. The 2026-12-08 run took 01:06-03:37
    (shaw 4.6 min, tris1.0us 41.6, control1.0us 41.5, tris0.5us 20.5, control0.5us 20.4, tris0.25us 10.7, control0.25us 10.8 min), jobs=10.
    Output ~17.8 GB (144 hdf5 per ensemble); re-runnable (an ensemble whose `<out>.campaign.log` has `SCALE_CAMPAIGN_DONE` is skipped).
@@ -97,16 +104,17 @@ Cost column: provided = in `inputs` bundle, rerun = needs raw trajectories. Path
 ## Regression testing
 
 - Smoke (minutes, local): `OUT=<abs> PY=$ISO/venv/bin/python bash e2e.sh smoke`. Stage 1 for shaw and tris0.25us compared as JSON with golden;
-  the shaw / Tris_only / split 000 / strength 1.0 fit compared bitwise with `jaxent.examples.common.compare_runs`. Passed in 16 s on CPU
-  (20 states BITWISE IDENTICAL, both fixed_bv_params JSON identical).
-- Full (HPC): `bash e2e.sh campaign` then `bash e2e.sh select`; `picks.csv` per ensemble must equal golden (text columns exactly, numbers rtol 1e-6).
-  The GCI picks are expected identical; the 144 raw fits per campaign are not bundled, only the selected weights. `ENSEMBLES="shaw"` limits a run;
+  the shaw / Tris_only / split 000 / strength 1.0 fit compared with `jaxent.examples.common.compare_runs`: bitwise identical on
+  the processor type that made it (AVX-512 nodes of one cluster); another type passes within the limits listed in that script
+  (frame weights 0.0005 %).
+- Full (HPC): `bash e2e.sh campaign` then `bash e2e.sh select`; every rule must pick the strengths in the golden `picks.csv`
+  (`jaxent.examples.common.compare_picks`; small drifts in the other columns are listed). The 144 raw fits per campaign are not bundled, only the selected weights. `ENSEMBLES="shaw"` limits a run;
   `E2E_DRY_RUN=1` prints the commands.
 - Figures (about 3 min, local; needs the `figures` tier): `bash e2e.sh figures` regenerates every chapter figure (free-energy
   plots of the 7 ensembles x 4 rules, truncation populations, the three standard composites, fig 6) under `$OUT/figures`
   and compares the numbers they plot with `golden_figure_data/` through `figure_data.yaml`: every drawn hexagon (F, dF, SD in kT),
   the coarse populations and ddF per split, composite panel E. `FROM=golden` (default) plots the golden selections and requires
-  identical numbers (all regenerated figures were pixel-identical to the chapter PNGs, 2026-12-22); `FROM=run` plots this run's
+  identical numbers (to 1e-12, for rounding between processor types); `FROM=run` plots this run's
   campaigns within the figure tolerances (F/dF/ddF 0.1 kT, populations 0.01, ESS 0.5 points). `all` ends with `FROM=run figures`.
 
 ## Caveats

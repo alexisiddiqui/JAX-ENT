@@ -104,22 +104,9 @@ compare_picks() {   # compare_picks <new campaign> <golden campaign name>
   local new=$1 gold=$ISC/$2/_selection/picks.csv
   if [[ $DRY == 1 ]]; then echo "+ compare $new/_selection/picks.csv against $gold"; return 0; fi
   if [[ ! -f $gold ]]; then echo "WARN: no golden picks at $gold, comparison skipped"; return 0; fi
-  "$PY" -I - "$new/_selection/picks.csv" "$gold" <<'PYEOF'
-import sys
-import pandas as pd
-cols = ["ensemble", "sigma", "seed", "split", "S", "rule", "kind"]
-new, gold = (pd.read_csv(p) for p in sys.argv[1:3])
-key = ["rule", "ensemble", "sigma", "seed", "split"]
-new, gold = (d.sort_values(key).reset_index(drop=True)[cols] for d in (new, gold))
-if new.shape == gold.shape and new.equals(gold):
-    print(f"PICKS IDENTICAL ({len(new)} rows, columns {cols})")
-    sys.exit(0)
-print(f"PICKS DIFFER: new {new.shape}, golden {gold.shape}")
-if new.shape == gold.shape:
-    bad = (new != gold).any(axis=1)
-    print(pd.concat([new[bad], gold[bad]], axis=1, keys=["new", "golden"]).head(20).to_string())
-sys.exit(1)
-PYEOF
+  # every selection rule but the oracle must pick the same strengths; oracle differences are listed (figure_data.yaml)
+  "$PY" -I -m jaxent.examples.common.compare_picks "$new/_selection/picks.csv" "$gold" \
+    --keys rule ensemble sigma seed split --except rule=oracle --same kind
 }
 
 do_smoke() {
@@ -135,7 +122,7 @@ do_smoke() {
   local status=0 f
   if [[ $DRY == 1 ]]; then
     echo "+ python -I -m jaxent.examples.common.compare_runs $c/$rel/*_S18_*/*_results.hdf5 $ISC/$G2/$rel/*_S18_*/*_results.hdf5"
-    echo "+ cmp $c/priors/p0_*.npy against $ISC/$G2/priors/"
+    echo "+ python -I -m jaxent.examples.common.compare_runs $c/priors/p0_*.npy $ISC/$G2/priors/p0_*.npy   # one by one"
     return 0
   fi
   local new gold
@@ -143,10 +130,9 @@ do_smoke() {
   gold=$(ls "$ISC/$G2/$rel"/*_S18_*/*_results.hdf5) || die "golden smoke run missing"
   "$PY" -I -m jaxent.examples.common.compare_runs "$new" "$gold" || status=1
   for f in "$ISC/$G2"/priors/p0_*.npy; do
-    if cmp -s "$f" "$c/priors/$(basename "$f")"; then echo "prior identical: $(basename "$f")"
-    else echo "PRIOR DIFFERS: $(basename "$f")"; status=1; fi
+    "$PY" -I -m jaxent.examples.common.compare_runs "$c/priors/$(basename "$f")" "$f" || status=1
   done
-  if [[ $status == 0 ]]; then echo "SMOKE ($LAYOUT): PASS (bitwise identical)"; else echo "SMOKE ($LAYOUT): FAIL"; fi
+  if [[ $status == 0 ]]; then echo "SMOKE ($LAYOUT): PASS"; else echo "SMOKE ($LAYOUT): FAIL"; fi
   return $status
 }
 

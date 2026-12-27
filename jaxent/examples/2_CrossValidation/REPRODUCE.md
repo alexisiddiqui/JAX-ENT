@@ -8,7 +8,7 @@ with the target. `e2e.sh` runs the pipeline in an isolated folder and checks it 
 ## 1. Environment
 
 The published numbers used Python 3.13.1, jax 0.4.35 on CPU. A plain `pip install .` pulls a newer JAX and will not
-reproduce them bitwise; install pinned to `uv.lock` instead (this is the environment `e2e.sh smoke` was verified in):
+reproduce them; install pinned to `uv.lock` instead (this is the environment `e2e.sh smoke` was verified in):
 
 ```bash
 git checkout-index -a --prefix=<ISO>/src/                    # from a clean checkout of the release commit
@@ -21,6 +21,15 @@ VIRTUAL_ENV=<ISO>/venv uv pip install -q -r <ISO>/requirements.lock.txt
 Run every command below from the repository root (`<ISO>/src`) with `<ISO>/venv/bin/python -I`. Always use a
 non-editable install and `-I`, so no stray `PYTHONPATH` or working-directory module shadows the package.
 
+**Shrinking optimiser step (2026-12-26).** The fits shrink the frame-weight step along a cosine from 0.1 to 1 % of it
+(`FRAME_STEP_DECAY_FINAL` in `run_moprp_recipe_sidecars.py`). With a constant step the fits never settle, and rounding
+differences between processor types grow into different picks. The `golden` bundle (version 2) comes from these fits,
+run on an AVX-512 node. The thesis chapter text and figures of 2026-12-21 quote the earlier constant-step fits
+(version 1, in the git history of `bundle.yaml`), so some quoted numbers differ slightly from this bundle; for example
+the p3 recovery gain with the restraint on AF2_filtered is 0.29 instead of 0.32 points. The rate offsets of the
+`_kofL2_` arms still take a constant step, so their picks still depend on the processor type; the narrative figure
+uses none of them.
+
 ## 2. Data
 
 Large inputs are not in git. They are three versioned tarballs described in `bundle.yaml` (sha256 is checked on
@@ -30,7 +39,7 @@ pass `--tarball <file>` to use a local copy instead.
 | tier | sha256 | size | unpacks into | needed for |
 |---|---|---|---|---|
 | `inputs` | `a8686144f63fc24478f49afbe62958a31607ed9ff5cd40f377475e1dd9cb3d6e` | 0.5 MB | example dir | everything (peptide data, A101/k109 features, template config, His-offset summary, state-ratio targets, cluster tables) |
-| `golden` | `5e1b31c7d34bee6dafe7414a9085f37e1d2b31979317ca594a7a0bcd4fde979a` | 18 MB | example dir | `smoke`, `plot` (regression references from `_moprp_bv_prior_20261116`: manifest, bv_priors, p0 variants, one fit, four selection tables, narrative-bar csvs, 21 histories for p1/p2) |
+| `golden` | `ba29d126fb04c126560f550ff771890a74caa3c145cca890e4ef5973004a7626` (version 2) | 16 MB | example dir | `smoke`, `plot` (regression references from `_moprp_bv_prior_20261116`: manifest, bv_priors, p0 variants, one fit, four selection tables, narrative-bar csvs, 19 histories for p1/p2) |
 | `study` (optional) | `1b00f8ecd47ff28fcd16ecc17912837166448e45928d2f1c943b7758f0b8805c` | 0.4 MB | repository root (`root: repo`) | `hierarchy`; if present, `prepare` also cross-checks the tracked inputs against it |
 
 ```bash
@@ -91,8 +100,7 @@ Campaign directory = `$OUT/campaign`. Flags below are from the manifest `fit_pha
 **Uptake-only versus opening-restraint.** Same prior and start, restraint slot on or off. Restraint on (`soft`, a
 Gaussian on the logit-opening free energy of the PUF1/PUF2 levels, sigma 0.2 / 0.5 kcal/mol): `kl_hierCsoft_*`,
 `kl_hierCp1soft_p0_*`, `kl_hierCp2soft_p0_*`. Uptake only (restraint off; the KL term to p0/p1/p2 remains): `kl_hierC_{p0,u}_*`,
-`kl_hierCp1_p0_*`, `kl_hierCp2_p0_*`. Bars 3 and 4 show soft vs "no soft"; `_moprp_nosoft_20261126/restraint_on_off.md`
-tabulates both. The `u` in arm names means uniform start, not "uptake".
+`kl_hierCp1_p0_*`, `kl_hierCp2_p0_*`. Bars 3 and 4 show soft vs "no soft". The `u` in arm names means uniform start, not "uptake".
 
 Cost (manifest `fit_wall_seconds`, 10 jobs, about 60 core-seconds per fit): pool arms 9.5 ks, his arms 4.8 ks, p1 arms 9.9 ks,
 restraint-off arms 19 ks, p2 arms 5 ks; the chapter chain is 10,692 fits, about 13 h wall plus roughly 40 min of selections.
@@ -114,17 +122,18 @@ E2E_DRY_RUN=1 bash .../e2e.sh all                         # print every command 
 ## 5. Regression testing
 
 - `smoke`: prepare, pool-prior, his-prior and one fit (AF2_MSAss, `kl_hierCsoft_p0_adam0.1_cal-poolhis-offset-frameuptake`,
-  block fold 0, S index 0). `bv_priors.json` entries are compared as data (keys named `source` ignored) and the fit with
-  `python -I -m jaxent.examples.common.compare_runs` (weights, parameters, losses and the full trajectory, bitwise).
+  block fold 0, S index 0). `bv_priors.json` entries are compared as data (numbers to 1e-9, keys named `source` ignored) and the fit with
+  `python -I -m jaxent.examples.common.compare_runs` (weights, parameters, losses and the full trajectory).
   Then `p1-prior` / `p2-prior` run from the golden selection csvs and the produced `p0/hierC_p1`, `p0/hierC_p2` npz arrays
-  are compared with golden. Verified bitwise identical in an isolated install (Python 3.13.1, uv.lock). Exits non-zero on mismatch.
+  are compared with golden by the same script. Bitwise identical on the processor type that made it (AVX-512 nodes of
+  one cluster); another type passes within the limits listed in that script (frame weights 0.0005 %). Exits non-zero on mismatch.
 - `plot` (alias `figures`): regenerates the narrative figures and compares their plotted numbers (`narrative_folds.csv`,
   `narrative_summary.csv`) with golden through `figure_data.yaml`: identical with `GOLDEN=1`, within the figure tolerances
   with `GOLDEN=0`.
 - `hierarchy`: rebuilt `p0_hierarchy.json` (ignoring `built_utc`), p0/indicator txt files and `state_ratios_cumulative.json` equal the tracked/bundled copies.
 - Full run on HPC: `all` (ends with `plot` at `GOLDEN=0`, so the narrative numbers are checked within the figure tolerances:
   recovery 0.5 points, ESS 0.5 points, chi2 1 % relative, flags exact, KL 0.01); `pytest -m e2e_full` also requires the
-  selected strengths of the four selections to equal golden. Expect close, not bitwise, agreement across CPU types.
+  strengths behind the figure (rule D, final states, no `_kofL2_` arms) to equal golden and lists differences in the others.
 
 ## 6. Caveats
 

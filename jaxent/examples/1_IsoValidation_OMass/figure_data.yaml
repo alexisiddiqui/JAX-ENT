@@ -1,17 +1,37 @@
 # Figure-level regression spec for the TeaA figures (analysis/plot_iso_recipe_recovery.py, write_figure_data).
 # Checked by common/compare_figure_data.py from `bash e2e.sh figures`. Golden tables: golden_figure_data/, written
-# from the four chapter campaigns' _selection tables. Tolerances agreed 2026-12-22; ESS is a fraction here (0.005 =
-# 0.5 percentage points).
+# from the four chapter campaigns' _selection tables (shrinking-step campaigns of 2026-12-26). Tolerances agreed
+# 2026-12-22; ESS is a fraction here (0.005 = 0.5 percentage points). Agreed 2026-12-26 for full runs on another
+# processor type: strengths to 1e-9 (the grid rounds in the last digit), and differences in the oracle picks (made with
+# the known answer, on a flat part of the path) and in the per-strength sweep are listed without failing. A regeneration
+# from the golden selections (--exact) still checks every row.
 tolerances:
-  - {columns: ["sigma", "S"], exact: true}                    # grid coordinates and selected strengths
+  - {columns: ["sigma"], exact: true}
+  - {columns: ["S"], rel: 1.0e-9}                             # strengths: grid coordinates and picks
   - {columns: ["rec*"], abs: 0.5}                             # recovery, percentage points
   - {columns: ["ESS*"], abs: 0.005}                           # ESS fraction
   - {columns: ["ho_chi2*", "train_chi2*"], rel: 0.01}         # chi2 per cell, 1 % relative
   - {columns: ["n_flags*"], exact: true}                      # Sidak flag counts (and their means)
 figures:
-  - name: round1
-    golden: golden_figure_data/round1_{layout}/*.csv
-    new: figures/round1_{layout}/figure_data/*.csv
-  - name: round2
-    golden: golden_figure_data/round2_{layout}/*.csv
-    new: figures/round2_{layout}/figure_data/*.csv
+  - name: round1_priors
+    golden: golden_figure_data/round1_{layout}/priors.csv
+    new: figures/round1_{layout}/figure_data/priors.csv
+  - name: round1_picks                                         # picks.csv, pick_bars.csv
+    golden: golden_figure_data/round1_{layout}/pick*.csv
+    new: figures/round1_{layout}/figure_data/pick*.csv
+    listed_rows: {rule: oracle}
+  - name: round1_sweep                                         # paths.csv, points.csv
+    golden: golden_figure_data/round1_{layout}/p[ao]*.csv
+    new: figures/round1_{layout}/figure_data/p[ao]*.csv
+    listed: true
+  - name: round2_priors
+    golden: golden_figure_data/round2_{layout}/priors.csv
+    new: figures/round2_{layout}/figure_data/priors.csv
+  - name: round2_picks                                         # picks.csv, pick_bars.csv
+    golden: golden_figure_data/round2_{layout}/pick*.csv
+    new: figures/round2_{layout}/figure_data/pick*.csv
+    listed_rows: {rule: oracle}
+  - name: round2_sweep                                         # paths.csv, points.csv
+    golden: golden_figure_data/round2_{layout}/p[ao]*.csv
+    new: figures/round2_{layout}/figure_data/p[ao]*.csv
+    listed: true

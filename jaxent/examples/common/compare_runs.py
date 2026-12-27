@@ -1,15 +1,35 @@
-"""Bitwise comparison of two jaxent optimisation histories (HDF5), used by the example e2e smoke tests.
+"""Compare a new fit, or a new set of prior weights, with the golden one, for the example e2e smoke tests.
 
-    python -m jaxent.examples.common.compare_runs <new_results.hdf5> <reference_results.hdf5>
+    python -m jaxent.examples.common.compare_runs <new_results.hdf5> <reference_results.hdf5> [--exact]
+    python -m jaxent.examples.common.compare_runs <new.npy|npz> <reference.npy|npz> [--exact]
 
-Compares every array leaf of the final parameters, the final train/val losses and the total-train-loss trajectory
-over all saved states. Prints BITWISE IDENTICAL and exits 0, or lists the differing leaves and exits 1.
+The same code on the same processor type gives BITWISE IDENTICAL results. Another processor type rounds differently,
+so a fit also passes (WITHIN LIMITS) when it agrees with the reference within the limits below; --exact turns them
+off. The limits sit between two measurements (2026-12-26, the four smoke fits):
+the gap between AVX-512 and AVX2 rounding, and the gap to the same fits with a constant optimiser step, which must
+still fail.
+
+    quantity                                          limit             AVX-512 vs AVX2   constant step
+    frame weights, share of the total that moves      5e-6 (0.0005 %)   1.1e-6            9e-6 to 1e-3
+    total training loss, every saved state            1e-3 relative     3.2e-4            up to 3.3e-3
+    final train / validation loss terms               1e-4 relative,    1.2e-5            up to 9e-3
+                                                      or 1e-7 absolute  2.3e-8            up to 4e-6
+    model parameters, saved steps, other arrays       identical         identical
+
+Exits 0 when the comparison passes, 1 otherwise.
 """
 import argparse
 import dataclasses
 import sys
+from pathlib import Path
 
 import numpy as np
+
+WEIGHT_GAP = 5e-6      # share of the total frame weight (0.0005 %)
+TOTAL_LOSS_REL = 1e-3
+LOSS_TERM_REL = 1e-4
+LOSS_TERM_ABS = 1e-7   # for terms that are zero up to rounding, e.g. a satisfied restraint
+WEIGHT_ARRAYS = ("p0", "logp0", "fold_weights")   # in the prior npz files; every other array must be identical
 
 
 def leaves(obj, prefix=""):
@@ -27,39 +47,100 @@ def leaves(obj, prefix=""):
             pass
 
 
-def compare(new_path, ref_path) -> bool:
-    from jaxent.src.utils.hdf import load_optimization_history_from_file as load
+def weight_gap(new, ref):
+    """Share of the total weight that has to move to turn `ref` into `new` (largest over rows for 2-D arrays)."""
+    new, ref = (np.atleast_2d(np.asarray(x, float)) for x in (new, ref))
+    new, ref = (x / x.sum(axis=1, keepdims=True) for x in (new, ref))
+    return float((0.5 * np.abs(new - ref).sum(axis=1)).max())
 
-    a, b = load(str(new_path)), load(str(ref_path))
-    ok = len(a.states) == len(b.states)
-    if not ok:
-        print(f"  DIFF number of states: {len(a.states)} vs {len(b.states)}")
-    for (ka, x), (kb, y) in zip(leaves(a.states[-1].params), leaves(b.states[-1].params)):
-        same = ka == kb and x.shape == y.shape and np.array_equal(x, y)
-        ok &= same
-        if not same:
-            print(f"  DIFF {ka}: max|d| {np.abs(x - y).max() if x.shape == y.shape else 'shape'}")
 
-    def traj(h):
-        return np.array([np.asarray(s.losses.total_train_loss, float).sum() for s in h.states])
+def _weights_problem(name, new, ref):
+    if new.shape != ref.shape:
+        return [f"{name}: shape {new.shape} vs {ref.shape}"]
+    gap = weight_gap(new, ref)
+    return [] if gap <= WEIGHT_GAP else [f"{name}: {gap:.2e} of the total weight moves (limit {WEIGHT_GAP:g})"]
 
-    if not np.array_equal(traj(a), traj(b)):
-        ok = False
-        print("  DIFF total_train_loss trajectory")
+
+def _loss_problem(name, new, ref, rel, absolute=0.0):
+    if new.shape != ref.shape:
+        return [f"{name}: shape {new.shape} vs {ref.shape}"]
+    d = np.abs(new - ref)
+    ok = d <= np.maximum(rel * np.abs(ref), absolute)
+    return [] if ok.all() else [f"{name}: {int((~ok).sum())} of {ok.size} outside the limit, max |d| {d.max():.2e}"]
+
+
+def compare_histories(a, b, leaves_of=leaves):
+    """(bitwise, problems) for new history `a` against reference `b`; no problems means within the limits."""
+    if len(a.states) != len(b.states):
+        return False, [f"number of states: {len(a.states)} vs {len(b.states)}"]
+    x, y = a.states[-1], b.states[-1]
+    bitwise, problems = True, []
+    if [int(s.step) for s in a.states] != [int(s.step) for s in b.states]:
+        bitwise = False
+        problems.append("saved steps differ")
+
+    pa, pb = dict(leaves_of(x.params)), dict(leaves_of(y.params))
+    if sorted(pa) != sorted(pb):
+        return False, problems + [f"parameters differ: {sorted(pa)} vs {sorted(pb)}"]
+    for k in pb:
+        if not np.array_equal(pa[k], pb[k]):
+            bitwise = False
+            if not k.endswith("frame_weight_logits"):   # the logits are compared as weights, below
+                problems.append(f"{k}: not identical")
+    wa, wb = (np.asarray(s.params.frame_weight_simplex, float) for s in (x, y))
+    bitwise &= np.array_equal(wa, wb)
+    problems += _weights_problem("frame weights", wa, wb)
+
+    ta, tb = (np.array([np.asarray(s.losses.total_train_loss, float).sum() for s in h.states]) for h in (a, b))
+    bitwise &= np.array_equal(ta, tb)
+    problems += _loss_problem("total_train_loss trajectory", ta, tb, TOTAL_LOSS_REL)
     for f in ("train_losses", "val_losses"):
-        if not np.array_equal(np.asarray(getattr(a.states[-1].losses, f)), np.asarray(getattr(b.states[-1].losses, f))):
-            ok = False
-            print(f"  DIFF final {f}")
-    print("BITWISE IDENTICAL" if ok else "DIFFERS", f"({len(a.states)} states)")
+        la, lb = (np.asarray(getattr(s.losses, f), float) for s in (x, y))
+        bitwise &= np.array_equal(la, lb)
+        problems += _loss_problem(f"final {f}", la, lb, LOSS_TERM_REL, LOSS_TERM_ABS)
+    return bool(bitwise), problems
+
+
+def compare_weight_files(new_path, ref_path):
+    """(bitwise, problems) for two prior-weight files: .npy (weights) or .npz (WEIGHT_ARRAYS are weights)."""
+    a, b = np.load(new_path), np.load(ref_path)
+    if isinstance(b, np.ndarray):
+        a, b = {"p0": a}, {"p0": b}
+    if sorted(a) != sorted(b):
+        return False, [f"arrays differ: {sorted(a)} vs {sorted(b)}"]
+    bitwise, problems = True, []
+    for k in b:
+        if np.array_equal(a[k], b[k]):
+            continue
+        bitwise = False
+        if k not in WEIGHT_ARRAYS:
+            problems.append(f"{k}: not identical")
+        else:
+            to_weights = np.exp if k == "logp0" else np.asarray
+            problems += _weights_problem(k, to_weights(a[k]), to_weights(b[k]))
+    return bitwise, problems
+
+
+def compare(new_path, ref_path, exact=False) -> bool:
+    if Path(ref_path).suffix in (".npy", ".npz"):
+        bitwise, problems = compare_weight_files(new_path, ref_path)
+    else:
+        from jaxent.src.utils.hdf import load_optimization_history_from_file as load
+        bitwise, problems = compare_histories(load(str(new_path)), load(str(ref_path)))
+    for p in problems:
+        print(f"  DIFF {p}")
+    ok = bitwise or not (exact or problems)
+    print("BITWISE IDENTICAL" if bitwise else "WITHIN LIMITS" if ok else "DIFFERS", Path(new_path).name)
     return ok
 
 
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument("new", help="results.hdf5 of the new run")
-    ap.add_argument("reference", help="results.hdf5 of the reference (golden) run")
+    ap.add_argument("new", help="results.hdf5, or prior weights (.npy, .npz), of the new run")
+    ap.add_argument("reference", help="the reference (golden) file")
+    ap.add_argument("--exact", action="store_true", help="require bitwise identity")
     args = ap.parse_args(argv)
-    return 0 if compare(args.new, args.reference) else 1
+    return 0 if compare(args.new, args.reference, args.exact) else 1
 
 
 if __name__ == "__main__":

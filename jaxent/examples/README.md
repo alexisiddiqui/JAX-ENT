@@ -8,7 +8,7 @@ Each supported example reproduces one experiment of the thesis chapter from vers
 | `2_CrossValidation` | MoPrP uptake and opening restraints | [REPRODUCE.md](2_CrossValidation/REPRODUCE.md) | `e2e.sh` |
 | `4_aSyn` | α-synuclein conditions and sampling | [REPRODUCE.md](4_aSyn/REPRODUCE.md) | `e2e.sh` |
 | `predict_traj` | directory-level and clustered trajectory prediction | [README.md](predict_traj/README.md) | – |
-| `common` | shared loading, optimisation, losses, plotting, `bundles.py`, `compare_runs.py` | – | – |
+| `common` | shared loading, optimisation, losses, plotting, `bundles.py`, `compare_runs.py`, `compare_picks.py` | – | – |
 
 ## Quick check
 
@@ -25,16 +25,18 @@ python -m jaxent.examples.common.bundles unpack 4_aSyn golden --dest .
 PY=python OUT=/tmp/jaxent_e2e bash jaxent/examples/4_aSyn/e2e.sh smoke
 ```
 
-The smoke stage of every example is bitwise identical to the saved campaign result on CPU with the pinned versions.
+With the pinned versions, the smoke stage of every example matches the saved campaign result: bitwise on the processor
+type that made it (AVX-512), and within the small limits listed in `common/compare_runs.py` on another one.
 
 ## Regression tests
 
 With all bundles unpacked, `pytest -m e2e_smoke` runs the smoke stage of every example (TeaA residue and pepsin,
-MoPrP, aSyn; about 6 min on 10 cores), bitwise against the golden runs. `pytest -m e2e_figures` regenerates every
+MoPrP, aSyn; about 6 min on 10 cores) against the golden runs. `pytest -m e2e_figures` regenerates every
 chapter figure from the golden selections (about 5 min) and compares the numbers each figure plots with the golden
 figure data (`<example>/figure_data.yaml`, `common/compare_figure_data.py`). The full campaigns run on SLURM with
 [slurm/submit.sh](slurm/README.md), which ends with `pytest -m e2e_full`: every selection is recomputed from the new
-fits and compared with the golden tables, and every figure is regenerated and checked within its tolerances. `e2e.sh` refuses to run with modified tracked files
+fits and compared with the golden tables (`common/compare_picks.py`: the strengths behind the chapter figures must agree,
+other differences are listed), and every figure is regenerated and checked within its tolerances. `e2e.sh` refuses to run with modified tracked files
 (`E2E_ALLOW_DIRTY=1` overrides), and the run manifests record the command line, package versions and git state
 (`common/provenance.py`).
 

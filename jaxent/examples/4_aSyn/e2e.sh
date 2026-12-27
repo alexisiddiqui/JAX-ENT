@@ -92,7 +92,7 @@ do_smoke() {
   run "${PYI[@]}" "$F/optimise_aSyn_conditions_BV.py" --condition Tris_only --maxent-values 1.0 \
       --n-steps 2000 --fixed-bv-params "$OUT_REAL/smoke/shaw_stage1/fixed_bv_params.json" \
       --output-dir "$OUT_REAL/smoke/out_asyn" \
-      --regulariser reverseKL --inner-step-size 0.1 --bvreg-range 0,0 --n-replicates 1 --loss-function SigmaMSE \
+      --regulariser reverseKL --inner-step-size 0.1 --frame-step-decay-final 0.01 --bvreg-range 0,0 --n-replicates 1 --loss-function SigmaMSE \
       --bv-reg-function L1 --split-types $SPLIT --initial-steps 0 --initial-learning-rate 1.0 \
       --learning-rate 1.0 --ema-alpha 0.5 --forward-model-scaling 1000.0 --model-parameters-lr-scale 1.0 \
       --precision-name precision_measured.npz --features-dir "$(feat_dir shaw)"
@@ -131,23 +131,8 @@ do_campaign() {
   return $failed
 }
 
-cmp_picks() {   # $1 new picks.csv, $2 golden picks.csv: identical text columns, numeric columns allclose (rtol 1e-6)
-  [ "$DRY" = 1 ] && { echo "+ compare picks $1 vs $2"; return 0; }
-  "${PYI[@]}" - "$1" "$2" <<'PYEOF'
-import sys
-import numpy as np, pandas as pd
-a, b = (pd.read_csv(p) for p in sys.argv[1:3])
-ok = list(a.columns) == list(b.columns) and len(a) == len(b)
-if ok:
-    for c in a.columns:
-        if a[c].dtype.kind in "fi" and b[c].dtype.kind in "fi":
-            good = np.allclose(a[c], b[c], rtol=1e-6, equal_nan=True)
-        else:
-            good = a[c].astype(str).equals(b[c].astype(str))
-        if not good:
-            print("  DIFF column", c); ok = False
-print(("PICKS IDENTICAL" if ok else "PICKS DIFFER"), sys.argv[1], f"({len(a)} rows)"); sys.exit(0 if ok else 1)
-PYEOF
+cmp_picks() {   # $1 new picks.csv, $2 golden picks.csv: every rule must pick the same strengths, with the same flags
+  run "${PYI[@]}" -m jaxent.examples.common.compare_picks "$1" "$2" --keys rule condition split --same kind gci_code gci_code_ens
 }
 
 do_select() {

@@ -3,8 +3,8 @@
 #
 #   OUT=/abs/scratch PY=/path/to/venv/bin/python bash e2e.sh smoke|hierarchy|priors|fits|select|plot|all
 #
-#   smoke      prepare + pool-prior + his-prior + ONE fit (bitwise vs golden), then p1-prior / p2-prior from the
-#              golden selections (npz vs golden).  Minutes.  Needs the inputs + golden bundles.
+#   smoke      prepare + pool-prior + his-prior + ONE fit, then p1-prior / p2-prior from the golden selections, all
+#              against golden (limits: common/compare_runs.py).  Minutes.  Needs the inputs + golden bundles.
 #   hierarchy  rebuild p0_hierarchy.json / state_ratios_cumulative.json from the study tier (optional bundle) in a
 #              scratch tree and diff against the tracked / bundled copies.
 #   priors     prepare, pool-prior, his-prior into $OUT/campaign.
@@ -81,39 +81,37 @@ step() { printf '\n== %s\n' "$*"; }
 verify_tier() { run "${PYI[@]}" -m jaxent.examples.common.bundles verify 2_CrossValidation "$1" --root "$ROOT"; }
 
 # ----------------------------------------------------------------------------------------- python comparators
-cmp_bv_priors() {   # new golden : equal as data on the shared prior entries, ignoring keys named "source"
+cmp_bv_priors() {   # new golden : equal on the shared prior entries (numbers to 1e-9), ignoring keys named "source"
   printf '+ compare bv_priors %s vs %s (ignoring "source")\n' "$1" "$2"; [[ $DRY == 1 ]] && return 0
   "${PYI[@]}" - "$1" "$2" <<'PYEOF'
-import json, sys
+import json, math, sys
 n, g = (json.load(open(p)) for p in sys.argv[1:3])
 strip = lambda o: {k: strip(v) for k, v in o.items() if k != "source"} if isinstance(o, dict) else (
     [strip(x) for x in o] if isinstance(o, list) else o)
+def same(a, b):    # medians and offsets round in the last digits on another processor type
+    if isinstance(a, dict) and isinstance(b, dict):
+        return a.keys() == b.keys() and all(same(a[k], b[k]) for k in b)
+    if isinstance(a, list) and isinstance(b, list):
+        return len(a) == len(b) and all(map(same, a, b))
+    if isinstance(a, float) and isinstance(b, float):
+        return a == b or math.isclose(a, b, rel_tol=1e-9)
+    return type(a) is type(b) and a == b
 need = {"cal-ens-offset", "cal-single-offset", "cal-pool-offset", "cal-poolhis-offset"}
 # priors not built in this run (poolall*: separate phases, not in the chapter) are empty placeholders in the new file
 common = sorted(k for k in set(n["priors"]) & set(g["priors"]) if n["priors"][k])
-bad = [k for k in common if strip(n["priors"][k]) != strip(g["priors"][k])]
+bad = [k for k in common if not same(strip(n["priors"][k]), strip(g["priors"][k]))]
 if bad or not need <= set(common) or n["bv_default"] != g["bv_default"]:
     sys.exit(f"bv_priors MISMATCH: differing {bad}, missing {sorted(need - set(common))}")
-print(f"bv_priors OK: {len(common)} entries identical ({', '.join(common)})")
+print(f"bv_priors OK: {len(common)} entries equal to 1e-9 ({', '.join(common)})")
 PYEOF
 }
-cmp_npz() {         # new_dir golden_dir : every golden *.npz present and array-equal
-  printf '+ compare npz %s vs %s\n' "$1" "$2"; [[ $DRY == 1 ]] && return 0
-  "${PYI[@]}" - "$1" "$2" <<'PYEOF'
-import sys
-from pathlib import Path
-import numpy as np
-new, gold = Path(sys.argv[1]), Path(sys.argv[2])
-files = sorted(gold.glob("*.npz")); bad = []
-for f in files:
-    a, b = np.load(new / f.name), np.load(f)
-    if sorted(a.files) != sorted(b.files) or not all(np.array_equal(a[k], b[k]) for k in b.files):
-        d = max((float(np.abs(a[k] - b[k]).max()) for k in b.files if k in a.files and a[k].shape == b[k].shape), default=-1)
-        bad.append((f.name, d))
-if bad or not files:
-    sys.exit(f"npz MISMATCH in {new}: {bad or 'no golden files'}")
-print(f"npz OK: {new.name}: {len(files)} arrays files identical")
-PYEOF
+cmp_npz() {         # new_dir golden_dir : every golden *.npz present, weights within the limits of compare_runs.py
+  local f found=0
+  for f in "$2"/*.npz; do
+    [[ -e $f ]] || continue
+    found=1; run "${PYI[@]}" -m jaxent.examples.common.compare_runs "$1/$(basename "$f")" "$f"
+  done
+  [[ $found == 1 || $DRY == 1 ]] || { echo "e2e: no golden npz files in $2" >&2; return 1; }
 }
 cmp_hier() {        # built_tree tracked_dir cumulative_built cumulative_ref
   printf '+ diff rebuilt p0 hierarchy %s vs %s (ignoring built_utc)\n' "$1" "$2"; [[ $DRY == 1 ]] && return 0
@@ -166,7 +164,7 @@ do_smoke() {
   run "${PYI[@]}" -m jaxent.examples.common.compare_runs "$s/$SM_REL" "$GOLD/$SM_REL"
   step "smoke: p1-prior / p2-prior from the golden selections"
   # The prior phases read the rule-D final-state histories named by the selection CSV; the golden bundle ships those
-  # 21 histories (-n: do not overwrite the fit just compared).
+  # 19 histories (-n: do not overwrite the fit just compared).
   run mkdir -p "$s/runs"
   run cp -rn "$GOLD/runs/." "$s/runs/"
   # manifest p0_added hierC_p1 / hierC_p2; selections 2026-11-22 (pool_xa2C) and 2026-11-24 (p1); argv not recorded.

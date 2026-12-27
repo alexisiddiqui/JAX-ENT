@@ -15,17 +15,23 @@ def _loss(model, _target, _index):
     return loss, loss
 
 
-def _first_logit_move(**kwargs):
+def _logit_moves(n_steps, **kwargs):
+    """Largest frame-logit change of each of the first ``n_steps`` updates."""
     simulation, _ = _create_synthetic_simulation()
     optimizer = OptaxOptimizer(optimizer="adam", lr_adjustment=False, clip_value=None, **kwargs)
     state = optimizer.initialise(simulation)
-    before = jnp.asarray(state.params.frame_weight_logits)
+    logits = [jnp.asarray(state.params.frame_weight_logits)]
     carry, inputs, losses, indexes = _build_chunk_state(
         simulation, (jnp.asarray([0.0], dtype=jnp.float32),), -jnp.inf, [-jnp.inf], [0], [_loss], state, optimizer
     )
-    result = run_sequential(carry, inputs, 1, 1, optimizer, losses, indexes, 1)
-    after = jnp.asarray(result.carry.opt_state.params.frame_weight_logits)
-    return float(jnp.max(jnp.abs(after - before)))
+    for _ in range(n_steps):
+        carry = run_sequential(carry, inputs, 1, 1, optimizer, losses, indexes, 1).carry
+        logits.append(jnp.asarray(carry.opt_state.params.frame_weight_logits))
+    return [float(jnp.max(jnp.abs(b - a))) for a, b in zip(logits, logits[1:])]
+
+
+def _first_logit_move(**kwargs):
+    return _logit_moves(1, **kwargs)[0]
 
 
 def test_default_inner_step_is_one_and_learning_rate_is_normalised_away():
@@ -80,3 +86,40 @@ def test_model_step_decay_leaves_frame_step_and_survives_roundtrip():
     back = OptaxOptimizer.tree_unflatten(aux, children)
     assert (back.model_step_decay_steps, back.model_step_decay_final) == (None, 0.0)
     assert OptimizationConfig().model_step_decay_steps is None
+
+
+def test_frame_step_is_constant_by_default():
+    assert OptimizationConfig().frame_step_decay_steps is None
+    constant = _logit_moves(4, learning_rate=1.0, inner_step_size=0.1)
+    unit_factor = _logit_moves(4, learning_rate=1.0, inner_step_size=0.1, frame_step_decay_steps=4,
+                               frame_step_decay_final=1.0)
+    assert unit_factor == pytest.approx(constant, rel=1e-6)
+
+
+def test_frame_step_decay_follows_the_cosine_and_holds_the_final_fraction():
+    constant = _logit_moves(1, learning_rate=1.0, inner_step_size=0.1)
+    decayed = _logit_moves(1, learning_rate=1.0, inner_step_size=0.1, frame_step_decay_steps=2)
+    assert decayed == pytest.approx(constant, rel=1e-6)   # the first update has the full step
+    # final fraction 0: nothing moves once the decay is complete
+    moves = _logit_moves(4, learning_rate=1.0, inner_step_size=0.1, frame_step_decay_steps=2)
+    assert moves[1] > 0 and moves[2:] == [0.0, 0.0]
+    # final fraction 0.01 from the second update on: 1 % of the constant-step move (same gradients so far)
+    second_constant = _logit_moves(2, learning_rate=1.0, inner_step_size=0.1)[1]
+    second = _logit_moves(2, learning_rate=1.0, inner_step_size=0.1, frame_step_decay_steps=1,
+                          frame_step_decay_final=0.01)[1]
+    assert second == pytest.approx(0.01 * second_constant, rel=1e-3)
+
+
+def test_frame_step_decay_survives_roundtrip_and_validates():
+    opt = OptaxOptimizer(inner_step_size=0.1, frame_step_decay_steps=2000, frame_step_decay_final=0.01)
+    children, aux = opt.tree_flatten()
+    back = OptaxOptimizer.tree_unflatten(aux, children)
+    assert (back.frame_step_decay_steps, back.frame_step_decay_final) == (2000, 0.01)
+    assert back.model_step_decay_steps is None   # the two decays are independent
+    aux.pop("frame_step_decay_steps"); aux.pop("frame_step_decay_final")
+    back = OptaxOptimizer.tree_unflatten(aux, children)
+    assert (back.frame_step_decay_steps, back.frame_step_decay_final) == (None, 0.0)
+    with pytest.raises(ValueError, match="frame_step_decay_steps"):
+        OptaxOptimizer(frame_step_decay_steps=0)
+    with pytest.raises(ValueError, match="frame_step_decay_final"):
+        OptaxOptimizer(frame_step_decay_steps=10, frame_step_decay_final=1.5)

@@ -21,7 +21,8 @@ submits:
 
 Each job runs the example's `e2e.sh` with `JOBS` = the cores SLURM gave it, so its commands and flags are the ones
 in that example's REPRODUCE.md. Every stage that has a golden counterpart compares against it and fails the job on a
-difference: TeaA and aSyn picks (`picks.csv`), MoPrP narrative tables and selected strengths. Logs go to
+difference: TeaA and aSyn picks (`picks.csv`), MoPrP narrative tables and selected strengths. Differences that do not
+reach the chapter figures (TeaA oracle picks and per-strength sweep, MoPrP `_kofL2_` arms) are listed without failing. Logs go to
 `$OUT_ROOT/logs`. The figure checks need the aSyn `figures` bundle tier as well; they allow the figure tolerances of
 each example's `figure_data.yaml` (for example recovery 0.5 points, free energy 0.1 kT), so a different CPU can pass.
 

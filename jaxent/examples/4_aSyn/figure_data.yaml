@@ -1,11 +1,13 @@
 # Figure-level regression spec for the aSyn chapter figures. Checked by common/compare_figure_data.py from
 # `bash e2e.sh figures`; new tables are relative to $OUT/figures. Golden tables: golden_figure_data/ (in the `figures`
-# bundle tier), written 2026-12-22 by `e2e.sh figures` from the golden selections; every regenerated figure was
-# pixel-identical to the chapter PNG. Tolerances agreed 2026-12-22.
+# bundle tier, version 2), from the shrinking-step campaigns of 2026-12-26. Tolerances agreed 2026-12-22; exact_abs
+# (2026-12-26) allows the last-digit rounding between processor types when regenerating from the golden selections
+# (largest seen: 2e-15).
 #  free_energy_<ensemble>  every drawn hexagon of the landscape, difference, difference-vs-Tris and uncertainty plots
 #                          (4 selection rules); the standard and fig 6 composites are crops of these plots
 #  md_truncations          coarse Compact/Rod/Wavy populations per split and their summary (compare_md_truncations)
 #  standard                panel E of the standard composites (coarse populations per split)
+exact_abs: 1.0e-12
 tolerances:
   - {columns: ["x", "y", "length_us"], exact: true}                 # hexagon centres, MD length
   - {columns: ["value", "ddF_*"], abs: 0.1}                          # F, dF, SD of F, ddF in kT

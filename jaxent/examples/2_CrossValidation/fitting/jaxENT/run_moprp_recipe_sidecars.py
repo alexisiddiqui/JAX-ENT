@@ -45,6 +45,8 @@ Arms (frame regulariser slot):
     (OptimizationConfig.inner_step_size; the configured learning rate only pre-scales the gradient, to which Adam
     is invariant).  Until 2026-11-14 this was emulated by wrapping optax.adam in the worker process; the option
     gives the same update (lr 0.1 inside the base optimiser).
+  * Since 2026-12-26 every arm's frame-weight step decays (cosine) to 1 % of its start over the fit; earlier campaigns
+    used a constant step.  Fitted BV parameters and rate offsets (trainable arms) keep the constant step.
 
 Strength mapping (derivation in _parity_20261106/REPORT.md): the pipeline minimises
   1000 * [ L_sigma(w) + KL/S_p ],  L_sigma = 1/2 * H * chi2_train(w),  H = n_train / sum_train 1/sigma_p^2,
@@ -96,6 +98,7 @@ TEMPLATE = (HERE/"_moprp_policy_sidecars_rate_fresh_20261023/sequence_cluster/"
 DEFAULT_OUTPUT = HERE/"_moprp_recipe_sidecars_20261106"
 ENSEMBLES = ("AF2_MSAss", "AF2_filtered")
 ARMS = ("maxent_uniform", "kl_dg_p0", "kl_dg_p0_adam0.1")
+FRAME_STEP_DECAY_FINAL = 0.01   # frame-weight Adam step: cosine decay to this fraction over the fit (2026-12-26)
 ARM_INNER_STEP = {"kl_dg_p0_adam0.1": 0.1, "kl_u_adam0.1": 0.1, "kl_dgL_u_adam0.1": 0.1}   # OptimizationConfig.inner_step_size per arm (default 1.0)
 # Averaging / online-BV variants of the recipe arm (2026-11-14), named <recipe>_<tag>:
 #   frameuptake   frame_averaging_mode="frame_uptake" (BV fixed)
@@ -1169,7 +1172,9 @@ def run_fit(spec):
         raise ValueError("template must have fixed BV parameters")
     options = OptimizationConfig(**{**template["opt_config"], "n_steps": spec.n_steps,
                                     "covariance_matrix_path": str(spec.precision_path),
-                                    "inner_step_size": settings["inner_step_size"]})
+                                    "inner_step_size": settings["inner_step_size"],
+                                    "frame_step_decay_steps": spec.n_steps,
+                                    "frame_step_decay_final": FRAME_STEP_DECAY_FINAL})
     bv = dict(optimize_bv_params=False)
     if settings["bv_trainable"]:
         bv = dict(optimize_bv_params=True, trainable_model_parameters=frozenset(
@@ -1333,7 +1338,7 @@ def main():
                                       folds=dict(blocks="q0_common.moprp_splits",
                                                  sequence_cluster_stratified=f"k={N_CLUSTERS}, peptide_disjoint, "
                                                  f"{N_STRAT_FOLDS} distinct folds, min_split_size {MIN_SPLIT_SIZE}"),
-                                      arm_inner_step_size=ARM_INNER_STEP,
+                                      arm_inner_step_size=ARM_INNER_STEP, frame_step_decay_final=FRAME_STEP_DECAY_FINAL,
                                       bv_fixed=dict(bc=BC, bh=BH), frame_averaging_mode="rate", peptide_trim=PEPTIDE_TRIM,
                                       normalize_sparse_map_rows=True, primary_loss="hdx_uptake_sigma_MSE_loss",
                                       sigma="per-peptide pooled RMS of 1/weights, floor 0.0586",

@@ -2,7 +2,7 @@
 
 Both kinds drive the examples' own `e2e.sh` scripts, which hold the exact flags and the golden comparisons:
 
-    pytest -m e2e_smoke     # minutes: one fit per example, bitwise against the golden bundle
+    pytest -m e2e_smoke     # minutes: one fit per example against the golden bundle (limits: compare_runs.py)
     pytest -m e2e_figures   # minutes: every chapter figure regenerated from the golden selections; the numbers each
                             # figure plots must equal the golden figure data (figure_data.yaml per example)
     E2E_FULL_OUT=/abs/dir pytest -m e2e_full
@@ -109,7 +109,7 @@ def test_full_teaa(case, round_):
     if not bundles_present(example):
         missing(f"{example}: inputs/golden bundles not unpacked")
     stdout = run_e2e(example, "select", out, {**env, "CAMPAIGN": str(campaign)})
-    assert "PICKS IDENTICAL" in stdout
+    assert "PICKS MATCH" in stdout
 
 
 @pytest.mark.e2e_full
@@ -136,15 +136,14 @@ def test_full_moprp():
     # the narrative bars from this run's own selections; their plotted numbers within the figure tolerances
     stdout = run_e2e(MOPRP, "plot", out, {"GOLDEN": "0"})
     assert "PLOT PASSED" in stdout
-    # and the selected strengths themselves, exactly (names: D_POOL D_P1 D_NOSOFT D_P2 of e2e.sh)
-    import pandas as pd
+    # and the strengths the chapter figure uses: rule D, final states, arms with fixed rate offsets. The offset-fitting
+    # arms (kofL2) keep a constant step on the offsets, so their picks still depend on the processor: listed only.
+    from jaxent.examples.common.compare_picks import main as compare_picks
 
-    key = ["ensemble", "arm", "split_idx", "rule"]
     for d in ("_moprp_pool_xa2C_20261122", "_moprp_p1_20261124", "_moprp_nosoft_20261126", "_moprp_p2_rw_20261128"):
-        new, gold = (pd.read_csv(p / d / "selection.csv").sort_values(key).reset_index(drop=True)
-                     for p in (out / "analysis", EXAMPLES / MOPRP / "analysis"))
-        assert new[key].equals(gold[key]), f"{d}: selected rows differ"
-        assert new["s_index"].equals(gold["s_index"]) and new["S"].equals(gold["S"]), f"{d}: selected strengths differ"
+        new, gold = (str(p / d / "selection.csv") for p in (out / "analysis", EXAMPLES / MOPRP / "analysis"))
+        assert compare_picks([new, gold, "--keys", "ensemble", "arm", "split_idx", "rule", "pool", "--where", "rule=D",
+                              "pool=final", "--except", "arm=*kofL2*"]) == 0, f"{d}: selected strengths differ"
 
 
 @pytest.mark.e2e_full
@@ -155,7 +154,7 @@ def test_full_asyn():
     if not bundles_present(ASYN):
         missing(f"{ASYN}: inputs/golden bundles not unpacked")
     stdout = run_e2e(ASYN, "select", out, {})
-    assert "PICKS DIFFER" not in stdout and "PICKS IDENTICAL" in stdout
+    assert "PICKS DIFFER" not in stdout and "PICKS MATCH" in stdout
 
 
 @pytest.mark.e2e_full

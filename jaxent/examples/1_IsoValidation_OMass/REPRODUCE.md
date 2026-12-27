@@ -11,7 +11,7 @@ Paths below are relative to this example directory, `jaxent/examples/1_IsoValida
 ## 1. Environment
 
 The published numbers were produced with Python 3.13.1, jax 0.4.35, jaxlib 0.4.34 and optax 0.2.4 on CPU.
-The code needs Python >= 3.11, but only the pinned versions are verified bitwise. A plain `pip install .`
+The code needs Python >= 3.11, but only the pinned versions are verified. A plain `pip install .`
 resolves a newer JAX (0.10.x) and will not reproduce the numbers. Install pinned to `uv.lock`:
 
 ```bash
@@ -25,17 +25,24 @@ VIRTUAL_ENV=$PWD/.venv-repro uv pip install -q --no-deps .      # non-editable, 
 Run scripts with `.venv-repro/bin/python -I` from outside the repository (all paths are resolved from the script
 location, not the working directory).
 
+**Shrinking optimiser step (2026-12-26).** The fits shrink the frame-weight step along a cosine from 0.1 to 1 % of
+it (`FRAME_STEP_DECAY_FINAL` in `run_iso_recipe.py`). With a constant step the fits never settle, and rounding
+differences between processor types grow into different picks. The `golden` bundle (version 2) comes from these
+fits, run on an AVX-512 node. The thesis chapter text and figures of 2026-12-21 quote the earlier constant-step
+fits (version 1, in the git history of `bundle.yaml`), so some quoted numbers differ slightly from this bundle;
+mean recovery changes by at most 0.03 points per round and layout.
+
 ## 2. Data
 
 | Tier | Contents | sha256 (`bundle.yaml`) |
 |---|---|---|
 | `inputs` (88 files) | candidate-ensemble features (`fit_features`), synthetic targets with all noise realisations (`target_frame_uptake`), the `seqclu3_pairs` splits (residue and pepsin-groups), cluster assignments, reference PDB | `c0347c27...adcd7d8` |
-| `golden` (224 files) | manifests and `_selection` tables of the four campaigns, round-1 runs pooled into the round-2 priors, the round-2 smoke-test runs | `ea5a038f...428cec2` |
+| `golden` (224 files) | manifests and `_selection` tables of the four campaigns, round-1 runs pooled into the round-2 priors, the round-2 smoke-test runs | `39bbc279...1ee5a8d` |
 
 Full hashes: `c0347c2783e9d92d577e2fdb095102c35635fb6eaaad6a6b0ec304c81adcd7d8` (inputs),
-`ea5a038fa01e4f8de2129c17f80caec30dc72015aa8b6ad70361d2924428cec2` (golden). `unpack` downloads each
+`39bbc2794087d5e52d980039c670654fbf1fe4490b06f70c259ed18681ee5a8d` (golden, version 2). `unpack` downloads each
 tarball from Google Drive (`gdrive_id` in `bundle.yaml`; needs `pip install gdown`; folder: https://drive.google.com/drive/folders/1_VKVyjodQPiDM-1aA2BsYHvgv4j0hwMe).
-To use a tarball you already have, add `--tarball /path/to/1_IsoValidation_OMass-<tier>-v1.tar.gz`.
+To use a tarball you already have, add `--tarball /path/to/1_IsoValidation_OMass-<tier>-v<version>.tar.gz`.
 
 ```bash
 PY=.venv-repro/bin/python
@@ -79,7 +86,7 @@ Golden: `recipe_seqclu3_pairs_20261202/{manifest.json,_selection}` in the `golde
 
 **4. Selection.** `$PY -I E/analysis/select_iso_recipe.py --runs $OUT/round1` writes `_selection/{candidates,picks,
 summary}.csv`. Always pass `--runs`: its default points at an old campaign (`recipe_seqclu3_20261114`).
-Expected: `picks.csv` identical to the golden one in ensemble, sigma, seed, split, S, rule and kind.
+Expected: the same strength as the golden `picks.csv` for every rule; the `oracle` rule can differ on another processor type.
 
 **5. Round 2 (prior pooled from round-1 `ruleD_gci` picks).**
 ```bash
@@ -99,21 +106,23 @@ for round 1 as well to plot it.
 
 ## 4. Regression testing
 
-- **Smoke (about 30 s per layout, bitwise).** `OUT=<dir> PY=<venv python> LAYOUT=residue bash E/e2e.sh smoke`
+- **Smoke (about 1 min per layout).** `OUT=<dir> PY=<venv python> LAYOUT=residue bash E/e2e.sh smoke`
   (and `LAYOUT=pepsin`) prepares round 2 from the golden round-1 picks, refits iso_bi / sigma 0.01 / seed 0 /
   split 0 / S index 18, and compares the history (weights, model parameters, losses, full trajectory) with the
-  golden run via `jaxent.examples.common.compare_runs`, plus `cmp` of the four pooled priors. Verified bitwise
-  identical for both layouts in an isolated install (Python 3.13.1, uv.lock).
+  golden run and the four pooled priors with the golden ones via `jaxent.examples.common.compare_runs`. Bitwise
+  identical on the processor type that made it (AVX-512 nodes of one cluster); another type passes within the limits
+  listed in that script (frame weights 0.0005 %).
 - **Full campaign (HPC).** `bash E/e2e.sh all` (round 1, selection, round 2), once per layout, each fit phase
-  about 3 h on 10 cores. It compares the new `picks.csv` with the golden one; picks are expected identical. The
-  full-campaign pass has not been run end to end for this release. `all` ends with `FROM=run figures`.
+  about 3 h on 10 cores. It compares the new `picks.csv` with the golden one via
+  `jaxent.examples.common.compare_picks`: every rule must pick the same strengths, except `oracle`, whose differences are
+  listed. `all` ends with `FROM=run figures`.
 - **Figures (about 30 s per layout).** `LAYOUT=residue bash E/e2e.sh figures` regenerates the round-1 and round-2
   figures into `$OUT/figures/` and compares the numbers they plot (`figure_data/*.csv`: per-strength means and SDs,
   priors, every final state, every pick, the bar means and SDs) with `golden_figure_data/` through `figure_data.yaml`.
   `FROM=golden` (default) plots the golden selection tables and requires identical numbers; `FROM=run` plots this run's
-  campaigns and allows the figure tolerances (recovery 0.5 points, ESS 0.5 points, chi2 1 % relative, flags and
-  selected S exact). Regenerated from golden, the data panels are pixel-identical to the chapter PNGs (the titles have
-  since gained the layout name).
+  campaigns and allows the figure tolerances (recovery 0.5 points, ESS 0.5 points, chi2 1 % relative, flags exact,
+  selected S to 1e-9). Differences in the oracle picks and in the per-strength sweep (`paths.csv`, `points.csv`) are
+  listed without failing.
 
 ## 5. Known caveats
 

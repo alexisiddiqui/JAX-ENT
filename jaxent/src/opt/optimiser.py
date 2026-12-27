@@ -134,19 +134,22 @@ def fixed_frame_group_masses(group_ids, masses) -> tuple[optax.GradientTransform
     return optax.GradientTransformation(init, tangent_update), optax.GradientTransformation(init, retract_update)
 
 
-def model_step_schedule(inner_step_size: float, decay_steps: int | None = None, final_fraction: float = 0.0):
+def model_step_schedule(inner_step_size: float, decay_steps: int | None = None, final_fraction: float = 0.0,
+                        name: str = "model_step_decay"):
     """Base-optimiser step for the model-parameter chain: constant ``inner_step_size``, or a cosine decay from
-    it to ``final_fraction * inner_step_size`` over ``decay_steps`` optimiser updates (then held).
+    it to ``final_fraction * inner_step_size`` over ``decay_steps`` optimiser updates (then held).  Called with
+    ``inner_step_size=1`` it gives the frame-weight decay factor.
 
     A decaying step lets non-smooth penalties (e.g. the L1 ``model_params_L1_loss``) settle: with a constant Adam
-    step the parameter keeps oscillating around the kink of |theta - theta_0|.
+    step the parameter keeps oscillating around the kink of |theta - theta_0|.  ``name`` is the option prefix used in
+    error messages.
     """
     if decay_steps is None:
         return float(inner_step_size)
     if not int(decay_steps) > 0:
-        raise ValueError("model_step_decay_steps must be a positive integer")
+        raise ValueError(f"{name}_steps must be a positive integer")
     if not 0.0 <= final_fraction <= 1.0:
-        raise ValueError("model_step_decay_final must be in [0, 1]")
+        raise ValueError(f"{name}_final must be in [0, 1]")
     return optax.cosine_decay_schedule(init_value=float(inner_step_size), decay_steps=int(decay_steps),
                                        alpha=float(final_fraction))
 
@@ -184,6 +187,8 @@ class OptaxOptimizer:
         inner_step_size: float = 1.0,
         model_step_decay_steps: int | None = None,
         model_step_decay_final: float = 0.0,
+        frame_step_decay_steps: int | None = None,
+        frame_step_decay_final: float = 0.0,
         frame_group_ids: Any = None,      # (n_frames,) ints, e.g. a numpy array
         frame_group_masses: Any = None,   # (n_groups,) floats
     ):
@@ -196,7 +201,11 @@ class OptaxOptimizer:
 
         ``model_step_decay_steps`` (default None = constant) cosine-decays the model-parameter chain's base step
         from ``inner_step_size`` to ``model_step_decay_final * inner_step_size`` over that many updates
-        (:func:`model_step_schedule`); frame weights keep the constant step.
+        (:func:`model_step_schedule`).  It does not affect the frame weights.
+
+        ``frame_step_decay_steps`` / ``frame_step_decay_final`` do the same for the frame-weight chain, independently.
+        With a constant Adam step the weights keep moving around the optimum, so CPU rounding decides where a fit
+        stops; the decay lets them settle.
 
         ``frame_group_ids`` (one group index per frame) with ``frame_group_masses`` (one positive mass per group,
         summing to one) hold each group's total frame weight fixed throughout the fit
@@ -209,6 +218,9 @@ class OptaxOptimizer:
         model_step = model_step_schedule(inner_step_size, model_step_decay_steps, model_step_decay_final)
         self.model_step_decay_steps = None if model_step_decay_steps is None else int(model_step_decay_steps)
         self.model_step_decay_final = float(model_step_decay_final)
+        frame_step_factor = model_step_schedule(1.0, frame_step_decay_steps, frame_step_decay_final, "frame_step_decay")
+        self.frame_step_decay_steps = None if frame_step_decay_steps is None else int(frame_step_decay_steps)
+        self.frame_step_decay_final = float(frame_step_decay_final)
         self.parameter_partition_masks = parameter_partition_masks
         self.clip_value = clip_value
         self.history = OptimizationHistory()
@@ -254,6 +266,8 @@ class OptaxOptimizer:
             tangent, retract = fixed_frame_group_masses(ids_np, m_np)
             frame_chain.append(tangent)
         frame_chain.append(optax.inject_hyperparams(base_optimizer_fn)(learning_rate=self.inner_step_size))
+        if frame_step_decay_steps is not None:
+            frame_chain.append(optax.scale_by_schedule(frame_step_factor))
         if frame_group_ids is not None:
             frame_chain.append(retract)
 
@@ -314,6 +328,8 @@ class OptaxOptimizer:
             "inner_step_size": self.inner_step_size,
             "model_step_decay_steps": self.model_step_decay_steps,
             "model_step_decay_final": self.model_step_decay_final,
+            "frame_step_decay_steps": self.frame_step_decay_steps,
+            "frame_step_decay_final": self.frame_step_decay_final,
             "frame_group_masses": self.frame_group_masses,
             "_frame_group_ids": self._frame_group_ids,
             "update_all_models": self.update_all_models,
@@ -340,6 +356,8 @@ class OptaxOptimizer:
         self.inner_step_size = aux_data.get("inner_step_size", 1.0)
         self.model_step_decay_steps = aux_data.get("model_step_decay_steps")
         self.model_step_decay_final = aux_data.get("model_step_decay_final", 0.0)
+        self.frame_step_decay_steps = aux_data.get("frame_step_decay_steps")
+        self.frame_step_decay_final = aux_data.get("frame_step_decay_final", 0.0)
         self.frame_group_masses = aux_data.get("frame_group_masses")
         self._frame_group_ids = aux_data.get("_frame_group_ids")
         self.update_all_models = aux_data.get("update_all_models", False)

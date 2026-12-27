@@ -45,9 +45,12 @@ class OptimizationConfig:
     # normalises away.  1.0 = historical behaviour.
     inner_step_size: float = 1.0
     # Cosine decay of the model-parameter (BV) base step over this many updates (None = constant), down to
-    # model_step_decay_final * inner_step_size; frame weights keep the constant step.
+    # model_step_decay_final * inner_step_size; does not affect the frame weights.
     model_step_decay_steps: int | None = None
     model_step_decay_final: float = 0.0
+    # The same decay for the frame-weight step (None = constant), so fits settle instead of stopping mid-oscillation.
+    frame_step_decay_steps: int | None = None
+    frame_step_decay_final: float = 0.0
 
     def __post_init__(self) -> None:
         if not isinstance(self.lr_adjustment, bool):
