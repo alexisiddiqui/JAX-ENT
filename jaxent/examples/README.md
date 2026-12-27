@@ -30,11 +30,11 @@ type that made it (AVX-512), and within the small limits listed in `common/compa
 
 ## Regression tests
 
-With all bundles unpacked, `pytest -m e2e_smoke` runs the smoke stage of every example (TeaA residue and pepsin,
-MoPrP, aSyn; about 6 min on 10 cores) against the golden runs. `pytest -m e2e_figures` regenerates every
+With all bundles unpacked, `pytest jaxent/tests/e2e -m e2e_smoke` runs the smoke stage of every example (TeaA residue and pepsin,
+MoPrP, aSyn; about 6 min on 10 cores) against the golden runs. `pytest jaxent/tests/e2e -m e2e_figures` regenerates every
 chapter figure from the golden selections (about 5 min) and compares the numbers each figure plots with the golden
 figure data (`<example>/figure_data.yaml`, `common/compare_figure_data.py`). The full campaigns run on SLURM with
-[slurm/submit.sh](slurm/README.md), which ends with `pytest -m e2e_full`: every selection is recomputed from the new
+[slurm/submit.sh](slurm/README.md), which ends with `pytest jaxent/tests/e2e -m e2e_full`: every selection is recomputed from the new
 fits and compared with the golden tables (`common/compare_picks.py`: the strengths behind the chapter figures must agree,
 other differences are listed), and every figure is regenerated and checked within its tolerances. `e2e.sh` refuses to run with modified tracked files
 (`E2E_ALLOW_DIRTY=1` overrides), and the run manifests record the command line, package versions and git state

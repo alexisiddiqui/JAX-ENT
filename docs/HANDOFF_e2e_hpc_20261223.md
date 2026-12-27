@@ -47,8 +47,8 @@ saved. To reuse a tarball you already have, pass `--tarball <file>`. On Celestia
 ## 3. Pre-flight (on a compute node, about 10 min)
 
 ```bash
-pytest -m e2e_smoke   -v    # 4 tests: one fit per example, bitwise against golden (about 6 min on 10 cores)
-pytest -m e2e_figures -v    # 4 tests: regenerate every chapter figure from golden selections, compare figure data
+pytest jaxent/tests/e2e -m e2e_smoke   -v    # 4 tests: one fit per example, bitwise against golden (about 6 min on 10 cores)
+pytest jaxent/tests/e2e -m e2e_figures -v    # 4 tests: regenerate every chapter figure from golden selections, compare figure data
 pytest jaxent/tests/e2e/test_compare_figure_data.py   # 7 comparator unit tests
 ```
 
@@ -96,7 +96,7 @@ Points to settle before submitting:
   - `test_full_moprp`
   - `test_full_asyn`
   - `test_full_asyn_figures`
-- To check the outputs again without refitting: `E2E_FULL_STRICT=1 E2E_FULL_OUT=$OUT_ROOT pytest -m e2e_full -v`.
+- To check the outputs again without refitting: `E2E_FULL_STRICT=1 E2E_FULL_OUT=$OUT_ROOT pytest jaxent/tests/e2e -m e2e_full -v`.
 
 ## 6. Reference: the Celestial run (code e06e997, 2026-12-22 03:26 → 2026-12-23 10:54 UTC)
 

@@ -1,4 +1,4 @@
-"""End-to-end example tests run only when selected: pytest -m e2e_smoke, -m e2e_figures or -m e2e_full."""
+"""End-to-end example tests run only when selected: pytest jaxent/tests/e2e -m e2e_smoke, -m e2e_figures or -m e2e_full."""
 import pytest
 
 E2E_MARKERS = ("e2e_smoke", "e2e_figures", "e2e_full")

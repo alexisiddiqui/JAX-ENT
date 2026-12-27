@@ -132,7 +132,7 @@ E2E_DRY_RUN=1 bash .../e2e.sh all                         # print every command 
   with `GOLDEN=0`.
 - `hierarchy`: rebuilt `p0_hierarchy.json` (ignoring `built_utc`), p0/indicator txt files and `state_ratios_cumulative.json` equal the tracked/bundled copies.
 - Full run on HPC: `all` (ends with `plot` at `GOLDEN=0`, so the narrative numbers are checked within the figure tolerances:
-  recovery 0.5 points, ESS 0.5 points, chi2 1 % relative, flags exact, KL 0.01); `pytest -m e2e_full` also requires the
+  recovery 0.5 points, ESS 0.5 points, chi2 1 % relative, flags exact, KL 0.01); `pytest jaxent/tests/e2e -m e2e_full` also requires the
   strengths behind the figure (rule D, final states, no `_kofL2_` arms) to equal golden and lists differences in the others.
 
 ## 6. Caveats

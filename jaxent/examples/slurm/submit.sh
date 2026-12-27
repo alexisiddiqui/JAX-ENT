@@ -4,7 +4,7 @@
 #   PY=/path/to/venv/bin/python OUT_ROOT=/abs/scratch/e2e bash jaxent/examples/slurm/submit.sh [sbatch options...]
 #
 # Extra arguments go to every sbatch call (for example --account=... --partition=...). Run the smoke tests first
-# (pytest -m e2e_smoke). See README.md in this directory.
+# (pytest jaxent/tests/e2e -m e2e_smoke). See README.md in this directory.
 set -euo pipefail
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 export REPO=$(cd "$here/../../.." && pwd)

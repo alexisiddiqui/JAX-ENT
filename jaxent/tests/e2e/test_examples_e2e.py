@@ -2,10 +2,10 @@
 
 Both kinds drive the examples' own `e2e.sh` scripts, which hold the exact flags and the golden comparisons:
 
-    pytest -m e2e_smoke     # minutes: one fit per example against the golden bundle (limits: compare_runs.py)
-    pytest -m e2e_figures   # minutes: every chapter figure regenerated from the golden selections; the numbers each
+    pytest jaxent/tests/e2e -m e2e_smoke     # minutes: one fit per example against the golden bundle (limits: compare_runs.py)
+    pytest jaxent/tests/e2e -m e2e_figures   # minutes: every chapter figure regenerated from the golden selections; the numbers each
                             # figure plots must equal the golden figure data (figure_data.yaml per example)
-    E2E_FULL_OUT=/abs/dir pytest -m e2e_full
+    E2E_FULL_OUT=/abs/dir pytest jaxent/tests/e2e -m e2e_full
                             # after the full campaigns ran into that directory (jaxent/examples/slurm/): recompute
                             # the selections, regenerate the figures and compare both with golden (figures within
                             # the figure tolerances of figure_data.yaml); E2E_FULL_STRICT=1 turns missing outputs or
