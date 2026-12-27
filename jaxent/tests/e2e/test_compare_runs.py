@@ -8,15 +8,16 @@ from jaxent.examples.common.compare_picks import compare_picks, matches
 from jaxent.examples.common.compare_runs import compare_histories, compare_weight_files, weight_gap
 
 
-def params(w, bc=0.35):
-    return SimpleNamespace(frame_weight_simplex=np.asarray(w, float), leaves={"bv_bc": np.array([bc])})
+def params(w, bc=0.35, term_weight=0.15):
+    return SimpleNamespace(frame_weight_simplex=np.asarray(w, float),
+                           leaves={"bv_bc": np.array([bc]), "forward_model_weights": np.array([term_weight])})
 
 
-def history(w, total=(2.0, 1.0), terms=(0.5, 1e-8), bc=0.35, steps=None):
+def history(w, total=(2.0, 1.0), terms=(0.5, 1e-8), bc=0.35, steps=None, term_weight=0.15):
     losses = [SimpleNamespace(total_train_loss=np.array([t]), train_losses=np.array(terms), val_losses=np.array(terms))
               for t in total]
     steps = steps or range(len(total))
-    return SimpleNamespace(states=[SimpleNamespace(step=s, params=params(w, bc), losses=x)
+    return SimpleNamespace(states=[SimpleNamespace(step=s, params=params(w, bc, term_weight), losses=x)
                                    for s, x in zip(steps, losses)])
 
 
@@ -46,12 +47,19 @@ def test_rounding_sized_differences_pass_but_are_not_bitwise():
     assert compare_histories(new, history(W), leaves_of=lambda p: p.leaves.items()) == (False, [])
 
 
+def test_jax_version_sized_differences_pass():
+    """Measured between JAX versions: the last digit of the fixed loss-term weights, and a term that is zero."""
+    assert problems(history(W, term_weight=0.15 * (1 + 1e-7)), history(W)) == []
+    assert problems(history(W, terms=(0.5, -4.25e-7)), history(W, terms=(0.5, -2.1e-8))) == []
+
+
 def test_each_limit_fails_on_its_own():
     assert any("weights" in p for p in problems(history(moved(9e-6)), history(W)))         # the old constant step
     assert any("total" in p for p in problems(history(W, total=(2.0, 1.002)), history(W)))
     assert any("train_losses" in p for p in problems(history(W, terms=(0.5001, 1e-8)), history(W)))
     assert any("train_losses" in p for p in problems(history(W, terms=(0.5, 4e-6)), history(W)))
     assert any("bv_bc" in p for p in problems(history(W, bc=0.35 + 1e-12), history(W)))
+    assert any("forward_model_weights" in p for p in problems(history(W, term_weight=0.15 * (1 + 1e-5)), history(W)))
     assert problems(history(W, total=(1.0,)), history(W)) != []
     assert any("steps" in p for p in problems(history(W, steps=[0, 2]), history(W)))
     assert problems(history(np.array([np.nan, 0.5, 0.25, 0.25])), history(W)) != []

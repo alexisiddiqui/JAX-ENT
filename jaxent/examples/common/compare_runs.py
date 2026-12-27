@@ -3,18 +3,19 @@
     python -m jaxent.examples.common.compare_runs <new_results.hdf5> <reference_results.hdf5> [--exact]
     python -m jaxent.examples.common.compare_runs <new.npy|npz> <reference.npy|npz> [--exact]
 
-The same code on the same processor type gives BITWISE IDENTICAL results. Another processor type rounds differently,
-so a fit also passes (WITHIN LIMITS) when it agrees with the reference within the limits below; --exact turns them
-off. The limits sit between two measurements (2026-12-26, the four smoke fits):
-the gap between AVX-512 and AVX2 rounding, and the gap to the same fits with a constant optimiser step, which must
-still fail.
+The same code on the same processor type gives BITWISE IDENTICAL results. Another processor type or JAX version rounds
+differently, so a fit also passes (WITHIN LIMITS) when it agrees with the reference within the limits below; --exact
+turns them off. The limits sit between the largest rounding differences measured on the four smoke fits (AVX-512
+against AVX2, 2026-12-26; JAX 0.4.35 against nine versions up to 0.12.2, 2026-12-27) and the gap to the same fits with
+a constant optimiser step, which must still fail.
 
-    quantity                                          limit             AVX-512 vs AVX2   constant step
-    frame weights, share of the total that moves      5e-6 (0.0005 %)   1.1e-6            9e-6 to 1e-3
-    total training loss, every saved state            1e-3 relative     3.2e-4            up to 3.3e-3
-    final train / validation loss terms               1e-4 relative,    1.2e-5            up to 9e-3
-                                                      or 1e-7 absolute  2.3e-8            up to 4e-6
-    model parameters, saved steps, other arrays       identical         identical
+    quantity                                          limit             AVX-512 vs AVX2   JAX versions   constant step
+    frame weights, share of the total that moves      5e-6 (0.0005 %)   1.1e-6            1.4e-6         9e-6 to 1e-3
+    total training loss, every saved state            1e-3 relative     3.2e-4            3.7e-4         up to 3.3e-3
+    final train / validation loss terms               1e-4 relative,    1.2e-5            2.0e-5         up to 9e-3
+                                                      or 1e-6 absolute  2.3e-8            4.0e-7         up to 4e-6
+    fixed weights of the loss terms                   1e-6 relative     identical         1.0e-7         identical
+    model parameters, saved steps, other arrays       identical         identical         identical
 
 Exits 0 when the comparison passes, 1 otherwise.
 """
@@ -28,7 +29,8 @@ import numpy as np
 WEIGHT_GAP = 5e-6      # share of the total frame weight (0.0005 %)
 TOTAL_LOSS_REL = 1e-3
 LOSS_TERM_REL = 1e-4
-LOSS_TERM_ABS = 1e-7   # for terms that are zero up to rounding, e.g. a satisfied restraint
+LOSS_TERM_ABS = 1e-6   # for terms that are zero up to rounding, e.g. a satisfied restraint
+FIXED_WEIGHT_REL = 1e-6   # the fixed weights of the loss terms, rescaled to sum to 1, which rounds the last digit
 WEIGHT_ARRAYS = ("p0", "logp0", "fold_weights")   # in the prior npz files; every other array must be identical
 
 
@@ -85,7 +87,9 @@ def compare_histories(a, b, leaves_of=leaves):
     for k in pb:
         if not np.array_equal(pa[k], pb[k]):
             bitwise = False
-            if not k.endswith("frame_weight_logits"):   # the logits are compared as weights, below
+            if k == "forward_model_weights":
+                problems += _loss_problem(k, pa[k], pb[k], FIXED_WEIGHT_REL)
+            elif not k.endswith("frame_weight_logits"):   # the logits are compared as weights, below
                 problems.append(f"{k}: not identical")
     wa, wb = (np.asarray(s.params.frame_weight_simplex, float) for s in (x, y))
     bitwise &= np.array_equal(wa, wb)
