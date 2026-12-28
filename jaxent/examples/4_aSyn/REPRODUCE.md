@@ -7,8 +7,10 @@ bundles; this page lists every step, what the bundle provides and what must be r
 
 ## Environment
 
-Python 3.13.1, pinned to `uv.lock` (JAX 0.4.35, CPU). Plain `pip install .` pulls a newer JAX and will not reproduce
-the numbers. (`calibrate_bv_scale_aSyn.py` failed on 3.13 until the f-string fix on this branch.)
+Python 3.13.1, pinned to `uv.lock` (JAX 0.4.35, CPU). Plain `pip install .` pulls a newer JAX, which does not
+reproduce the golden results bit for bit. The full runs on JAX 0.6.2 and 0.12.2 (2026-12-27, other packages pinned) gave
+the same picks for all seven ensembles, and figure data within the test tolerances.
+(`calibrate_bv_scale_aSyn.py` failed on 3.13 until the f-string fix on this branch.)
 
 ```bash
 ISO=/abs/path/outside/repo/iso

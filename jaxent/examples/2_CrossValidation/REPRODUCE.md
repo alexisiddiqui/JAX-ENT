@@ -7,8 +7,11 @@ with the target. `e2e.sh` runs the pipeline in an isolated folder and checks it 
 
 ## 1. Environment
 
-The published numbers used Python 3.13.1, jax 0.4.35 on CPU. A plain `pip install .` pulls a newer JAX and will not
-reproduce them; install pinned to `uv.lock` instead (this is the environment `e2e.sh smoke` was verified in):
+The published numbers used Python 3.13.1, jax 0.4.35 on CPU. A plain `pip install .` pulls a newer JAX, which
+does not reproduce the golden results bit for bit. The full runs on JAX 0.6.2 and 0.12.2 (2026-12-27, other packages
+pinned) gave the same picks behind the chapter figure, and figure data within the test tolerances. Other picks can flip
+between near-tied fits, mostly in the arms with a fitted rate offset (`kofL2`). For an exact match, install pinned to
+`uv.lock` (this is the environment `e2e.sh smoke` was verified in):
 
 ```bash
 git checkout-index -a --prefix=<ISO>/src/                    # from a clean checkout of the release commit

@@ -11,8 +11,9 @@ Paths below are relative to this example directory, `jaxent/examples/1_IsoValida
 ## 1. Environment
 
 The published numbers were produced with Python 3.13.1, jax 0.4.35, jaxlib 0.4.34 and optax 0.2.4 on CPU.
-The code needs Python >= 3.11, but only the pinned versions are verified. A plain `pip install .`
-resolves a newer JAX (0.10.x) and will not reproduce the numbers. Install pinned to `uv.lock`:
+The code needs Python >= 3.11. A plain `pip install .` resolves a newer JAX, which does not reproduce the golden
+results bit for bit. The full runs on JAX 0.6.2 and 0.12.2 (2026-12-27, other packages pinned) gave the same picks, and
+figure data within the test tolerances. For an exact match, install pinned to `uv.lock`:
 
 ```bash
 cd <repo root>
