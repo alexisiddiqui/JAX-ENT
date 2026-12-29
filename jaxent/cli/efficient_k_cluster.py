@@ -4,6 +4,10 @@ PCA + k-means clustering for single MD trajectories.
 Compute and plot functions are implemented in ``jaxent.src.analysis.PCA``.
 This CLI calls them directly — no inline compute logic.
 
+The incremental PCA is fitted on all frames before any frame is projected, so the result does not depend on
+frame order. The MoPrP101 thesis pools were made with an older, order-dependent version of this script (commit
+cbda875): see jaxent/examples/2_CrossValidation/data/cluster_traj.sh for provenance and the comparison.
+
 This script takes in a topology and a list of trajectories and k-means clusters the ensemble down to the specified number of clusters.
 
 The script takes in the following args:
