@@ -21,7 +21,8 @@ Every chapter figure script writes the values it plots to a CSV next to the imag
 
 Paths may hold {name} fields filled from --var, and glob patterns that must match the same set of file names on
 both sides. Non-float columns (labels, integer counts) must be equal. Float columns must have NaN in the same rows
-and agree within the tolerance elsewhere (abs: |new - golden| <= abs; rel: <= rel * |golden|). --exact ignores the
+and agree within the tolerance elsewhere (abs: |new - golden| <= abs; rel: <= rel * |golden|, or <= abs when both
+are given, so a column with values near zero can have a floor). --exact ignores the
 tolerances and the listed rows and tables, and requires equality everywhere (to exact_abs), for regenerations from
 identical inputs. Exit code 0 when every table passes.
 """
@@ -73,10 +74,10 @@ def compare_tables(new, gold, rules, exact=False, keys=None, exact_abs=0.0):
             continue
         if rule.get("exact"):
             bad = d > 0
-        elif "abs" in rule:
-            bad = d > float(rule["abs"])
+        elif "rel" in rule:  # an abs given with rel is a floor, for values near zero
+            bad = d > np.maximum(float(rule["rel"]) * np.abs(y[m]), float(rule.get("abs", 0.0)))
         else:
-            bad = d > float(rule["rel"]) * np.abs(y[m])
+            bad = d > float(rule["abs"])
         if bad.any():
             problems.append(f"{c}: {int(bad.sum())}/{bad.size} values outside tolerance "
                             f"{ {k: v for k, v in rule.items() if k != 'columns'} }, max |d| {d.max():.3g}")

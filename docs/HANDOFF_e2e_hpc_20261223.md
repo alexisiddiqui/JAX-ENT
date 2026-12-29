@@ -3,14 +3,16 @@
 Goal: rerun the complete thesis-chapter campaigns of the three examples (TeaA, MoPrP, α-synuclein) on the cluster.
 Then check that every recomputed selection and every regenerated chapter figure matches the golden results.
 
-The run passed in full on Celestial (2026-12-22/23, details below). The HPC run confirms the result on a second
-machine and exercises the SLURM path (`jaxent/examples/slurm/`), which so far has only been dry-run.
+The golden references (version 2, with the shrinking frame-weight step) come from a full run on the cluster that
+finished on 2026-12-26 (section 6). That run used code cc74928 plus the step change before it was committed (now
+0ef4063). A rerun from a clean checkout confirms that the committed code reproduces the references, through the
+SLURM scripts in `jaxent/examples/slurm/`.
 
 ## Code
 
 - Run from a **git checkout**, not an archive. The e2e scripts record the git state in every manifest and refuse to
   run with modified tracked files (`E2E_ALLOW_DIRTY=1` overrides; don't use it for the reference run).
-- Branch: `e2e-harness` (commits e42a1e3 and e06e997) until its PR is merged, then `main`. Celestial ran e06e997.
+- Branch: `e2e-harness` until PR #53 is merged, then `main`.
 
 ## 1. Environment (pinned, CPU)
 
@@ -41,19 +43,19 @@ git status --porcelain --untracked-files=no    # must print nothing
 ```
 
 Run this on a login node: `unpack` downloads the tarball itself. `--download-dir` chooses where the tarball is
-saved. To reuse a tarball you already have, pass `--tarball <file>`. On Celestial they are in
-`/home/alexi/Documents/JAX-ENT/_release_snapshot_20261221/bundles/`.
+saved. To reuse a tarball you already have, pass `--tarball <file>`. The golden and figures bundles must be
+version 2 (`bundle.yaml` holds their checksums).
 
 ## 3. Pre-flight (on a compute node, about 10 min)
 
 ```bash
-pytest jaxent/tests/e2e -m e2e_smoke   -v    # 4 tests: one fit per example, bitwise against golden (about 6 min on 10 cores)
+pytest jaxent/tests/e2e -m e2e_smoke   -v    # 4 tests: one fit per example against golden (a few minutes)
 pytest jaxent/tests/e2e -m e2e_figures -v    # 4 tests: regenerate every chapter figure from golden selections, compare figure data
-pytest jaxent/tests/e2e/test_compare_figure_data.py   # 7 comparator unit tests
+pytest jaxent/tests/e2e/test_compare_figure_data.py jaxent/tests/e2e/test_compare_runs.py   # comparator unit tests
 ```
 
-All 15 must pass before you submit. A bitwise failure in smoke on the HPC CPU is information, not necessarily a
-regression: the full check uses tolerances. Note any such failure and continue.
+All must pass before you submit. Smoke prints `BITWISE IDENTICAL` on the processor type that made the references
+and `WITHIN LIMITS` on others (the limits are in `common/compare_runs.py`); both pass.
 
 ## 4. Submit
 
@@ -64,7 +66,7 @@ PY=$PWD/.venv/bin/python OUT_ROOT=/abs/scratch/jaxent_e2e \
 
 `OUT_ROOT` must be absolute, outside the repository, and have about **60 GB** free. `submit.sh` submits four jobs:
 
-| Job | Requested | Celestial reference (2 parallel streams of 10 jobs on 20 cores, so slower than alone) |
+| Job | Requested | Celestial, version 1 run (2 parallel streams of 10 jobs on 20 cores, so slower than alone; the step change keeps the step count) |
 |---|---|---|
 | `teaa.sbatch` (array 0-1: residue, pepsin) | 10 cores, 12 h | about 10 h per layout; about 6 h alone (REPRODUCE.md) |
 | `moprp.sbatch` (10,692 fits) | 10 cores, 24 h | 31 h; about 13 h 40 min alone (REPRODUCE.md) |
@@ -87,10 +89,10 @@ Points to settle before submitting:
 - Logs: `$OUT_ROOT/logs/` (`e2e-<name>-<jobid>[_<task>].out`). Every fit prints `Fit <name>: exit N`, so
   `grep -c ': exit 0'` and `grep ': exit [1-9]'` give progress and failures.
 - Lines to look for:
-  - TeaA: `PICKS IDENTICAL` once per round, then `FIGURE DATA MATCHES`.
-  - aSyn: `PICKS IDENTICAL` once per ensemble.
+  - TeaA: `PICKS MATCH` once per round, then `FIGURE DATA MATCHES`.
+  - aSyn: `PICKS MATCH` once per ensemble.
   - MoPrP: `FIGURE DATA MATCHES` after the narrative bars.
-- Verdict: the `e2e-check-<jobid>.out` file. Celestial result: **9 passed, 15 deselected**:
+- Verdict: the `e2e-check-<jobid>.out` file. Expected: **9 passed**:
   - `test_full_teaa[round1|round2 × residue|pepsin]`
   - `test_full_teaa_figures[residue|pepsin]`
   - `test_full_moprp`
@@ -98,7 +100,16 @@ Points to settle before submitting:
   - `test_full_asyn_figures`
 - To check the outputs again without refitting: `E2E_FULL_STRICT=1 E2E_FULL_OUT=$OUT_ROOT pytest jaxent/tests/e2e -m e2e_full -v`.
 
-## 6. Reference: the Celestial run (code e06e997, 2026-12-22 03:26 → 2026-12-23 10:54 UTC)
+## 6. Reference runs
+
+**Version 2 (the current golden bundles).** A full run on a cluster node with AVX-512, finished 2026-12-26, with
+pinned versions as in section 1. Its manifests record git cc74928 with a modified tree: the uncommitted change was
+the shrinking step, committed as 0ef4063. Every fit config records `frame_step_decay_final: 0.01`.
+
+**Version 1 (superseded).** The Celestial run of e06e997 (2026-12-22 03:26 → 2026-12-23 10:54 UTC), with a constant
+frame-weight step, against the version 1 references. It no longer matches the golden bundles. The chapter was written
+from version 1; the claims it quotes were rechecked against version 2 and hold, with a few numbers shifting in the
+last digit.
 
 | Example | Fits | Selections | Figure data |
 |---|---|---|---|
@@ -106,21 +117,21 @@ Points to settle before submitting:
 | MoPrP | 10,692, all exit 0 | S and s_index identical in the 4 stage selections | 2/2 narrative tables within tolerance |
 | aSyn | 7 ensembles | 7/7 picks identical (48 rows) | 117 tables within tolerance |
 
-A visual check against `jaxent_chapter.pdf` confirmed the following:
+A visual check of the version 1 figures against `jaxent_chapter.pdf` confirmed the following:
 - Figures 4.2, 4.3, 4.5, 4.8, 4.9, B.1, B.2 and B.3 show the same data as the chapter.
 - The harness does not regenerate Figures 4.4 A–D, 4.4 H, 4.6 or 4.7, so these are not covered. The user decided
   not to add them for now.
 
-Archive of the run (logs, manifests, all outputs, no venv): `/home/alexi/e2e_runs/e2e_run_20261222.tar.zst`. Its
-`run_all.sh` is the non-SLURM driver used on Celestial.
+Archive of the version 1 run (logs, manifests, all outputs, no venv): `e2e_run_20261222.tar.zst`, on Celestial
+and in `~/e2e_runs/` on the cluster. Its `run_all.sh` is the non-SLURM driver used on Celestial.
 
 ## 7. If something differs
 
 - **A tolerance failure in figure data:** the comparator names the table, column, row and difference. Compare it with
   the tolerance in that example's `figure_data.yaml`.
   - A small excess on a new CPU is a platform difference. Report it; don't widen the tolerance without the user.
-  - A large one is a regression: diff the run's manifest provenance (versions, git) against Celestial's.
-- **`PICKS` not identical:** selection is discrete, so a near-tie can flip on another CPU. Report which ensemble, rule
+  - A large one is a regression: diff the run's manifest provenance (versions, git) against the golden bundle's.
+- **`PICKS DIFFER`:** selection is discrete, so a near-tie can flip on another CPU. Report which ensemble, rule
   and split changed, and by how much the selection scores differed.
 - Don't change code, tolerances or golden data on the cluster. Any decision about thesis-relevant numbers is the
   user's.

@@ -350,7 +350,7 @@ def load_condition_bv_params(
     default = (0.35, 2.0, 0.0)
     condition_params: dict[str, tuple[float, float, float]] = {}
     for condition in cfg.ensembles:
-        npz_files = list(metric_dir.glob(f"{condition}_*_selected.npz"))
+        npz_files = sorted(metric_dir.glob(f"{condition}_*_selected.npz"))
         if not npz_files:
             condition_params[condition] = default
             continue
@@ -705,7 +705,7 @@ def load_condition_weights(
     """Load per-frame weights for each condition from extracted NPZ files."""
     condition_weights: dict[str, np.ndarray | None] = {}
     for condition in cfg.ensembles:
-        npz_files = list(metric_dir.glob(f"{condition}_*_selected.npz"))
+        npz_files = sorted(metric_dir.glob(f"{condition}_*_selected.npz"))
         if not npz_files:
             condition_weights[condition] = None
             continue
@@ -739,7 +739,7 @@ def load_replicate_weights(
     """
     replicate_weights: dict[str, list[np.ndarray] | None] = {}
     for condition in cfg.ensembles:
-        npz_files = list(metric_dir.glob(f"{condition}_*_selected.npz"))
+        npz_files = sorted(metric_dir.glob(f"{condition}_*_selected.npz"))
         if not npz_files:
             replicate_weights[condition] = None
             continue
@@ -1983,7 +1983,7 @@ def plot_residue_pf_distributions_per_metric(
     replicate_bh = {}
 
     for condition in cfg.ensembles:
-        npz_files = list(metric_dir.glob(f"{condition}_*_selected.npz"))
+        npz_files = sorted(metric_dir.glob(f"{condition}_*_selected.npz"))
         if not npz_files:
             continue
         
@@ -2147,7 +2147,7 @@ def plot_tris_bound_distributions_per_metric(
             X.append(np.zeros(tris_bound_all.shape[0]))
     X = np.stack(X, axis=1).astype(float)  # shape (n_frames, len(full_range))
     n_w = next((len(np.load(f)["frame_weights"][0]) for c in cfg.ensembles
-                for f in metric_dir.glob(f"{c}_*_selected.npz")), None)
+                for f in sorted(metric_dir.glob(f"{c}_*_selected.npz"))), None)
     if n_w is not None and n_w != tris_bound_all.shape[0]:
         print(f"Skipping Tris plot: {tris_npz_path} has {tris_bound_all.shape[0]} frames, the selected weights {n_w} "
               f"(pass --tris-contacts-npz for this ensemble)")
@@ -2161,7 +2161,7 @@ def plot_tris_bound_distributions_per_metric(
     active_conditions = []
     replicate_weights = {}
     for condition in cfg.ensembles:
-        npz_files = list(metric_dir.glob(f"{condition}_*_selected.npz"))
+        npz_files = sorted(metric_dir.glob(f"{condition}_*_selected.npz"))
         if npz_files:
             active_conditions.append(condition)
             data = np.load(npz_files[0])
@@ -2269,7 +2269,7 @@ def plot_tris_contacts_distributions_per_metric(
             X.append(np.zeros(tris_contacts_all.shape[0]))
     X = np.stack(X, axis=1).astype(float)  # shape (n_frames, len(full_range))
     n_w = next((len(np.load(f)["frame_weights"][0]) for c in cfg.ensembles
-                for f in metric_dir.glob(f"{c}_*_selected.npz")), None)
+                for f in sorted(metric_dir.glob(f"{c}_*_selected.npz"))), None)
     if n_w is not None and n_w != tris_contacts_all.shape[0]:
         print(f"Skipping Tris plot: {tris_npz_path} has {tris_contacts_all.shape[0]} frames, the selected weights {n_w} "
               f"(pass --tris-contacts-npz for this ensemble)")
@@ -2283,7 +2283,7 @@ def plot_tris_contacts_distributions_per_metric(
     active_conditions = []
     replicate_weights = {}
     for condition in cfg.ensembles:
-        npz_files = list(metric_dir.glob(f"{condition}_*_selected.npz"))
+        npz_files = sorted(metric_dir.glob(f"{condition}_*_selected.npz"))
         if npz_files:
             active_conditions.append(condition)
             data = np.load(npz_files[0])

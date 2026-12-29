@@ -33,6 +33,16 @@ def test_outside_tolerance_fails():
     assert any("S" in p for p in compare_tables(table(S=(1, 1.0000001)), table(), RULES))
 
 
+def test_abs_with_rel_is_a_floor_near_zero():
+    rules = [{"columns": ["chi2*"], "rel": 0.01, "abs": 0.05}, *RULES[:2]]
+    gold = table(chi2=(0, 0.0))
+    assert compare_tables(table(chi2=(0, 0.04)), gold, RULES) != []  # rel alone: 0 must stay 0
+    assert compare_tables(table(chi2=(0, 0.04)), gold, rules) == []
+    assert any("chi2" in p for p in compare_tables(table(chi2=(0, 0.06)), gold, rules))
+    assert compare_tables(table(chi2=(2, 4.045)), table(), rules) == []  # 4.045 passes on the 0.05 floor, not 1 %
+    assert any("chi2" in p for p in compare_tables(table(chi2=(2, 4.06)), table(), rules))
+
+
 def test_labels_counts_and_nan_pattern_must_match():
     assert any("label" in p for p in compare_tables(table(label=(0, "z")), table(), RULES))
     assert any("n_flags" in p for p in compare_tables(table(n_flags=(1, 2)), table(), RULES))
