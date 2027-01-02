@@ -1,21 +1,24 @@
-"""Compare rebuilt data splits with the bundled reference splits.
+"""Compare rebuilt data (splits, features) with the bundled reference copy.
 
-    python -m jaxent.examples.common.compare_splits <new dir> <reference dir>
+    python -m jaxent.examples.common.compare_outputs <new dir> <reference dir> [--label FEATURES] [--only GLOB ...]
 
-Every file under the reference directory must exist under the new directory with the same content:
-  - JSON (split topologies, folds.json, split_info.json): equal after parsing;
+Every file under the reference directory (with --only: every file whose name matches one of the globs) must exist
+under the new directory with the same content:
+  - JSON (split and feature topologies, folds.json, split_info.json): equal after parsing;
   - CSV (split data): equal cell for cell after parsing, numbers exactly;
-  - NPZ (precision matrices): the same arrays, exactly;
+  - NPZ (features, precision matrices): the same arrays, exactly;
   - anything else: the same bytes.
 Images (*.png) are compared byte for byte but only reported: their bytes depend on the matplotlib version.
 Files that exist only in the new directory are ignored.  For every split directory (train_topology.json and
 val_topology.json) the train/val fragment counts are printed, so a mismatch shows which fold moved.
 
-Prints "SPLITS MATCH" and exits 0 when everything is equal, otherwise "SPLITS DIFFER" and exits 1.
+Prints "<LABEL> MATCH" and exits 0 when everything is equal, otherwise "<LABEL> DIFFER" and exits 1 (label default
+SPLITS).
 """
 from __future__ import annotations
 
 import argparse
+import fnmatch
 import json
 import sys
 from pathlib import Path
@@ -49,17 +52,23 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("new", type=Path)
     ap.add_argument("reference", type=Path)
+    ap.add_argument("--label", default="SPLITS", help="what is compared, for the verdict line (default SPLITS)")
+    ap.add_argument("--only", action="append", default=[], metavar="GLOB",
+                    help="compare only reference files whose name matches (repeatable); default every file")
     args = ap.parse_args(argv)
-    new_root, ref_root = args.new, args.reference
+    new_root, ref_root, label = args.new, args.reference, args.label
     if not ref_root.is_dir():
-        print(f"SPLITS DIFFER: no reference directory {ref_root}")
+        print(f"{label} DIFFER: no reference directory {ref_root}")
         return 1
     if not new_root.is_dir():
-        print(f"SPLITS DIFFER: no rebuilt directory {new_root}")
+        print(f"{label} DIFFER: no rebuilt directory {new_root}")
         return 1
 
+    def selected(p: Path) -> bool:
+        return p.is_file() and (not args.only or any(fnmatch.fnmatch(p.name, g) for g in args.only))
+
     bad, images_differ, n_files, n_images = [], [], 0, 0
-    for ref in sorted(p for p in ref_root.rglob("*") if p.is_file()):
+    for ref in sorted(p for p in ref_root.rglob("*") if selected(p)):
         rel = ref.relative_to(ref_root)
         new = new_root / rel
         if ref.suffix.lower() == ".png":
@@ -84,12 +93,15 @@ def main(argv: list[str] | None = None) -> int:
     if images_differ:
         print(f"note: {len(images_differ)} of {n_images} images differ in bytes (not checked; matplotlib version): "
               + ", ".join(images_differ[:5]) + (" ..." if len(images_differ) > 5 else ""))
+    if not n_files and not n_images:
+        print(f"{label} DIFFER: nothing to compare in {ref_root}")
+        return 1
     if bad:
-        print(f"SPLITS DIFFER: {len(bad)} of {n_files} files in {new_root} vs {ref_root}")
+        print(f"{label} DIFFER: {len(bad)} of {n_files} files in {new_root} vs {ref_root}")
         for line in bad[:20]:
             print(f"  {line}")
         return 1
-    print(f"SPLITS MATCH: {n_files} files equal to the reference {ref_root}"
+    print(f"{label} MATCH: {n_files} files equal to the reference {ref_root}"
           + (f"; images identical: {n_images - len(images_differ)}/{n_images}" if n_images else ""))
     return 0
 

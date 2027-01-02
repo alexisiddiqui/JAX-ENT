@@ -115,3 +115,20 @@ bundles:
     - fitting/jaxENT/_self_consistent_iso/recipe_seqclu3_pairs_pepsin_round2_20261205/_selection
     - fitting/jaxENT/_self_consistent_iso/recipe_seqclu3_pairs_pepsin_round2_20261205/priors
     - fitting/jaxENT/_self_consistent_iso/recipe_seqclu3_pairs_pepsin_round2_20261205/runs/iso_bi/pepsin_noise0.01_seed0/split000/ISO_BI_sigMSE_s0.01_seed0_sequence_cluster_stratified_split000_S18_0.5623
+  raw:
+    version: 1
+    gdrive_id: null
+    sha256: 579952d8e68e7ca0c4e91d068bc91889c728f0321a9756017248b16dd2392935
+    description: 'What e2e.sh features needs to rebuild fit_features (inputs) from trajectories with
+      fitting/jaxENT/featurise_ISO_TRI_BI.py --kint-provider jaxent: the two candidate ensembles (874-frame filtered =
+      iso_bi, 2225-frame initial = iso_tri) and the intrinsic rates the script reads. The reference PDB comes with inputs.'
+    upstream: 'Bradshaw reproducibility pack (iso_validation_data.tar.gz): sliced_trajectories/ holds the stride-20
+      slices. _self_consistent_target_features (intrinsic-rate source, jaxent BV at 300 K, pD 7) was computed from the
+      full reimaged open/closed trajectories (hashes in its manifest.json); that step is not rebuilt.'
+    paths:
+    - data/_Bradshaw/Reproducibility_pack_v2/data/trajectories/sliced_trajectories/TeaA_filtered_sliced.xtc
+    - data/_Bradshaw/Reproducibility_pack_v2/data/trajectories/sliced_trajectories/TeaA_initial_sliced.xtc
+    - data/out__train_TeaA_auto_VAL_1Intrinsic_rates.dat
+    - data/_self_consistent_target_features/features_open_closed.npz
+    - data/_self_consistent_target_features/topology_open_closed.json
+    - data/_self_consistent_target_features/manifest.json

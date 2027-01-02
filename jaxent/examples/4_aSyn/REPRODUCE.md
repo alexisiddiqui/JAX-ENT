@@ -40,6 +40,7 @@ via `gdrive_id` (needs `pip install gdown`; folder: https://drive.google.com/dri
 | inputs | `71637a2916ed421db2999090a4284e197700ee1459e6596a1100654e3eb1b20a` | features + topology for the 7 ensembles, residue targets/sigma/k_obs for 4 conditions, `seqclu3_strat_segment_noNtip` splits + `precision_measured.npz`, N_eff table, workbook (251 MB, 94 files, no trajectories) |
 | golden (version 2) | `8c5b58e9b64aac7802ef8cfbe802ee49d649166cb98d0b4bdf4bbd9fd7116aee` | per campaign: manifest, `_selection/{candidates,picks}.csv`, extracted weights per rule, stage-1 `fixed_bv_params.json` and `calibration.csv`; plus the smoke reference fit (65 MB, 373 files) |
 | figures (version 2) | `f1600eb5226b9d0d7fe546cf1740ae2bf98ff931db30b25936defd81f36c30a5` | for the chapter figures: shape-space axes, GMM and coarse cluster labels of the 7 ensembles (`data/_cluster_inertia*`), the 3 reference PDBs, and `golden_figure_data/` (the numbers each figure plots) (18 MB, 148 files) |
+| raw (optional) | `be9e26fa0047efef6ebc9b0cb161f2092766c5b7b3b539294b6c2570bee05313` | for `e2e.sh features` only: the 9 Tris-MD and 9 Control-MD replicate trajectories, their topologies, the combined Shaw-MD trajectory with topology and `frame_sources.csv` (2.5 GB, 24 files) |
 
 ```bash
 cd /tmp                                    # never run from inside the unpacked data
@@ -49,7 +50,8 @@ done                                       # add --tarball <file> to use a local
 $ISO/venv/bin/python -I -m jaxent.examples.common.bundles verify 4_aSyn inputs --root "$ISO/src"
 ```
 
-Not bundled (needed only for upstream steps 1-3): the raw trajectories. The chapter figures do not read them: the
+The raw trajectories (upstream steps 1 and 3) are in the optional `raw` tier; the PED PDBs Shaw-MD was joined from are not
+(download PED00543-5 from the PED). The chapter figures do not read the trajectories: the
 free-energy plots skip the trajectory analysis and use the shape-space files of the `figures` tier. Tris-MD and
 Control-MD (3 starting families x 3 replicates x 120 ns per condition, 108 chunks of 20 ns each) come from the lab
 cluster; assembly and the 2026-11-05 Control-MD repair are in `data/CONTROL_MD_PROVENANCE.md`. Shaw-MD is the
@@ -62,14 +64,16 @@ after the fix. Use `md.gro`-ordered topologies if you re-featurise.
 
 Cost column: provided = in `inputs` bundle, rerun = needs raw trajectories. Paths relative to this directory.
 
-1. **Trajectories** (rerun). Tris/Control combined xtc: rod1-3, coil1-3, hairpin1-3. Proportional 0.25 / 0.5 us prefixes:
-   `bash data/truncate_trajectories.sh`. Shaw-MD: `python data/combine_shaw_trajectories.py`
+1. **Trajectories** (rerun from `raw`). Tris/Control combined xtc: rod1-3, coil1-3, hairpin1-3. Proportional 0.25 / 0.5 us prefixes:
+   `bash data/truncate_trajectories.sh`. `python data/assemble_md_trajectories.py --condition tris|control --out-dir <dir>`
+   writes all three from the replicates, byte for byte as the chapter's files (Tris-MD 1.0 us joined as `gmx trjcat -cat`
+   does, the others through MDAnalysis as they were made; see its docstring for why this matters; `e2e.sh features`). Shaw-MD: `python data/combine_shaw_trajectories.py`
    (writes `shaw_top.pdb`, `shaw_all_combined.xtc`, `frame_sources.csv`).
 2. **Targets** (provided). `python data/extract_PF.py` reads `data/_aSyn/ac2c03183_si_002.xlsx` via `aSyn_k_obs.csv`
    (k_obs per ms x 1000, bradykinin normalisation undone, k_int bradykinin-corrected by `data/calibrate_kint_bradykinin.py`)
    and writes `aSyn_PF_<cond>.{npz,json,csv}` and `aSyn_PF_sigma.csv` (sigma = SD/k_obs). Residues 2-9 are masked later, in
    the splits. Its defaults point at `_cluster_aSyn/` inputs that are not in the bundle; the outputs are.
-3. **Features and shape model** (provided: features; clusters not bundled). Featurise each combined xtc with
+3. **Features and shape model** (provided: features, rebuilt exactly by `e2e.sh features`; clusters not bundled). Featurise each combined xtc with
    `jaxent-featurise --top_path <top> --trajectory_path <xtc> --output_dir <dir> --name <n> bv --switch --peptide_trim 0`
    (settings of `data/featurise_benchmark.sh`; Shaw: same, see `combine_shaw_trajectories.py` docstring). Shape model, 20-component
    GMM on full Tris-MD: `python data/inertia_moments_clustering.py --top-pdb <tris top> --traj-xtc <tris_all_combined.xtc> --absolute-paths
@@ -111,7 +115,11 @@ Cost column: provided = in `inputs` bundle, rerun = needs raw trajectories. Path
   (frame weights 0.0005 %).
 - Splits (seconds, local): `bash e2e.sh splits` rebuilds `seqclu3_strat_segment_noNtip` for the four conditions with
   `fitting/make_stratified_segment_splits_aSyn.py` into `$OUT/splits` and compares it with the bundled splits
-  (`jaxent.examples.common.compare_splits`; the plot is only reported). The precision files are copied from the bundle, not rebuilt.
+  (`jaxent.examples.common.compare_outputs`; the plot is only reported). The precision files are copied from the bundle, not rebuilt.
+- Features (about 40 min, local; needs `raw`): `bash e2e.sh features` joins and cuts the replicates, featurises the 7
+  ensembles (`ENSEMBLES` limits it) into `$OUT/features` with the flags of step 3 (topologies: Tris
+  `md_mol_center_coil.pdb`, Control `md_with_chain.pdb`, Shaw `shaw_top.pdb`) and requires the arrays and topologies of
+  the `inputs` features exactly. The joined trajectories (about 4 GB) are deleted once every ensemble matches.
 - Full (HPC): `bash e2e.sh campaign` then `bash e2e.sh select`; every rule must pick the strengths in the golden `picks.csv`
   (`jaxent.examples.common.compare_picks`; small drifts in the other columns are listed). The 144 raw fits per campaign are not bundled, only the selected weights. `ENSEMBLES="shaw"` limits a run;
   `E2E_DRY_RUN=1` prints the commands.
@@ -124,10 +132,11 @@ Cost column: provided = in `inputs` bundle, rerun = needs raw trajectories. Path
 
 ## Caveats
 
-- Featurisation and clustering argv were not recorded for the campaign; steps 3 commands above are from script docstrings and may not
-  match the original runs exactly (features are bundled, which avoids this for the fits).
+- Featurisation and clustering argv were not recorded for the campaign. The step 3 featurisation command (from
+  `data/featurise_benchmark.sh`) rebuilds the bundled features exactly (`e2e.sh features`); the clustering command is
+  from a script docstring and may not match the original run.
 - `analysis/ensemble_neff_walk.py` produced the N_eff table (bundled); its argv was not recorded. `select` uses the replicate-bracket N_eff of
   Tris-MD for every ensemble.
 - Golden manifests record absolute paths of the original machine; they are references only.
-- Without raw trajectories only steps 4-6 and the `compare_md_truncations` figure inputs can be rerun (the latter also needs the cluster labels).
+- Without the `raw` tier only steps 4-6 and the `compare_md_truncations` figure inputs can be rerun (the latter also needs the cluster labels).
 - The campaign ran from an uncommitted worktree state; the golden hashes pin the results, not a commit.

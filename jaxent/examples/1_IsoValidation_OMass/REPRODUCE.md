@@ -39,9 +39,11 @@ mean recovery changes by at most 0.03 points per round and layout.
 |---|---|---|
 | `inputs` (88 files) | candidate-ensemble features (`fit_features`), synthetic targets with all noise realisations (`target_frame_uptake`), the `seqclu3_pairs` splits (residue and pepsin-groups), cluster assignments, reference PDB | `c0347c27...adcd7d8` |
 | `golden` (224 files) | manifests and `_selection` tables of the four campaigns, round-1 runs pooled into the round-2 priors, the round-2 smoke-test runs | `39bbc279...1ee5a8d` |
+| `raw` (6 files, 60 MB; optional) | the two candidate-ensemble trajectories (stride-20 slices) and the intrinsic rates `featurise_ISO_TRI_BI.py` reads: only for `e2e.sh features` | `579952d8...2392935` |
 
 Full hashes: `c0347c2783e9d92d577e2fdb095102c35635fb6eaaad6a6b0ec304c81adcd7d8` (inputs),
-`39bbc2794087d5e52d980039c670654fbf1fe4490b06f70c259ed18681ee5a8d` (golden, version 2). `unpack` downloads each
+`39bbc2794087d5e52d980039c670654fbf1fe4490b06f70c259ed18681ee5a8d` (golden, version 2),
+`579952d8e68e7ca0c4e91d068bc91889c728f0321a9756017248b16dd2392935` (raw). `unpack` downloads each
 tarball from Google Drive (`gdrive_id` in `bundle.yaml`; needs `pip install gdown`; folder: https://drive.google.com/drive/folders/1_VKVyjodQPiDM-1aA2BsYHvgv4j0hwMe).
 To use a tarball you already have, add `--tarball /path/to/1_IsoValidation_OMass-<tier>-v<version>.tar.gz`.
 
@@ -65,8 +67,10 @@ Campaigns live in `E/fitting/jaxENT/_self_consistent_iso/`. `e2e.sh` runs steps 
 `data/extract_OpenClosed_clusters.py` (-> `data/_clustering_results`), `fitting/jaxENT/featurise_ISO_TRI_BI.py
 --kint-provider jaxent` (-> `fit_features`), `data/generate_iso_targets.py` (-> `target_frame_uptake`, including all
 noise realisations) and `splitdata_ISO.py` (step 2). The exact argv of these upstream runs was not recorded; only
-the `--kint-provider jaxent` option and the output locations are known. Regenerating them from raw data is
-therefore not a verified path: use the bundle.
+the `--kint-provider jaxent` option and the output locations are known. `fit_features` is verified: from the `raw`
+bundle, `featurise_ISO_TRI_BI.py --kint-provider jaxent` (fixed trajectory paths and timepoints) rebuilds it exactly
+(`bash E/e2e.sh features`, section 4). The clustering, the targets and the intrinsic-rate source
+(`data/_self_consistent_target_features`, from the full reimaged trajectories) are not rebuilt: use the bundle.
 
 **2. Splits (inputs provided).** Three sequence-clustered splits, made on the noiseless target:
 `python fitting/jaxENT/splitdata_ISO.py --split-types sequence_cluster_stratified --n-clusters 3 --strata pairs`
@@ -116,8 +120,11 @@ for round 1 as well to plot it.
   listed in that script (frame weights 0.0005 %).
 - **Splits (seconds).** `OUT=<dir> PY=<venv python> LAYOUT=residue bash E/e2e.sh splits` (and `LAYOUT=pepsin`)
   rebuilds the seqclu3 pairs splits with `splitdata_ISO.py` from the `inputs` bundle into `$OUT/splits_<layout>` and
-  compares them with the bundled splits via `jaxent.examples.common.compare_splits`: every file must have the same
+  compares them with the bundled splits via `jaxent.examples.common.compare_outputs`: every file must have the same
   content (the plots are only reported).
+- **Features (about 2 min; needs `raw`).** `OUT=<dir> PY=<venv python> bash E/e2e.sh features` runs
+  `featurise_ISO_TRI_BI.py --kint-provider jaxent` on the `raw` trajectories into `$OUT/features` and requires the
+  arrays and topologies of `fit_features` exactly (`pytest jaxent/tests/e2e -m e2e_features`).
 - **Full campaign (HPC).** `bash E/e2e.sh all` (round 1, selection, round 2), once per layout, each fit phase
   about 3 h on 10 cores. It compares the new `picks.csv` with the golden one via
   `jaxent.examples.common.compare_picks`: every rule must pick the same strengths, except `oracle`, whose differences are

@@ -8,7 +8,7 @@ Each supported example reproduces one experiment of the thesis chapter from vers
 | `2_CrossValidation` | MoPrP uptake and opening restraints | [REPRODUCE.md](2_CrossValidation/REPRODUCE.md) | `e2e.sh` |
 | `4_aSyn` | α-synuclein conditions and sampling | [REPRODUCE.md](4_aSyn/REPRODUCE.md) | `e2e.sh` |
 | `predict_traj` | directory-level and clustered trajectory prediction | [README.md](predict_traj/README.md) | – |
-| `common` | shared loading, optimisation, losses, plotting, `bundles.py`, `compare_runs.py`, `compare_picks.py` | – | – |
+| `common` | shared loading, optimisation, losses, plotting, `bundles.py`, `compare_runs.py`, `compare_picks.py`, `compare_outputs.py` | – | – |
 
 ## Quick check
 
@@ -33,7 +33,9 @@ type that made it (AVX-512), and within the small limits listed in `common/compa
 With all bundles unpacked, `pytest jaxent/tests/e2e -m e2e_smoke` runs the smoke stage of every example (TeaA residue and pepsin,
 MoPrP, aSyn; about 6 min on 10 cores) against the golden runs. `pytest jaxent/tests/e2e -m e2e_splits` rebuilds every data split the chapters use with
 its own script from the `inputs` bundle (under a minute) and requires the same folds, file for file, as the bundled
-splits (`common/compare_splits.py`; split plots are not compared). `pytest jaxent/tests/e2e -m e2e_figures` regenerates every
+splits (`common/compare_outputs.py`; split plots are not compared). With the `raw` bundles (trajectories, 2.6 GB in all),
+`pytest jaxent/tests/e2e -m e2e_features` rebuilds every feature set the fits read (about 45 min, 40 of them aSyn) and
+requires the arrays of the `inputs` bundle exactly. `pytest jaxent/tests/e2e -m e2e_figures` regenerates every
 chapter figure from the golden selections (about 5 min) and compares the numbers each figure plots with the golden
 figure data (`<example>/figure_data.yaml`, `common/compare_figure_data.py`). The full campaigns run on SLURM with
 [slurm/submit.sh](slurm/README.md), which ends with `pytest jaxent/tests/e2e -m e2e_full`: every selection is recomputed from the new

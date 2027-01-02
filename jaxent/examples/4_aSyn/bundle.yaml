@@ -188,3 +188,40 @@ bundles:
     - data/_aSyn/2kkw_1.pdb
     - data/_aSyn/aSyn_s20_r1_msa1-127_n12700_do1_20260329_025853_protonated_max_plddt_12691.pdb
     - golden_figure_data
+  raw:
+    version: 1
+    gdrive_id: null
+    sha256: be9e26fa0047efef6ebc9b0cb161f2092766c5b7b3b539294b6c2570bee05313
+    description: 'What e2e.sh features needs to rebuild the 7 ensembles'' BV features (inputs) from trajectories: the
+      nine Tris-MD and nine Control-MD replicate trajectories (data/assemble_md_trajectories.py joins them into the
+      1.0 us set and cuts the 0.25 / 0.5 us prefixes), their topologies, and the combined Shaw-MD trajectory. Features:
+      jaxent-featurise bv --switch --peptide_trim 0 (data/featurise_benchmark.sh).'
+    upstream: 'Tris/Control MD: in-house GROMACS runs (rod, coil, hairpin starts x 3 replicates). Control topology:
+      md_with_chain.pdb = md.gro.pdb with chain A (data/featurise_benchmark.sh; md.gro order, fixed 2026-11-11). Shaw-MD:
+      PED00543/544/545 (Borthakur et al. 2025, doi 10.1038/s41467-025-64098-3), joined by
+      data/combine_shaw_trajectories.py from the PED PDBs (not bundled: download them from the PED).'
+    paths:
+    - data/_aSyn/tris_MD/tris_rod_rep1_combined.xtc
+    - data/_aSyn/tris_MD/tris_rod_rep2_combined.xtc
+    - data/_aSyn/tris_MD/tris_rod_rep3_combined.xtc
+    - data/_aSyn/tris_MD/tris_coil_rep1_combined.xtc
+    - data/_aSyn/tris_MD/tris_coil_rep2_combined.xtc
+    - data/_aSyn/tris_MD/tris_coil_rep3_combined.xtc
+    - data/_aSyn/tris_MD/tris_hairpin_rep1_combined.xtc
+    - data/_aSyn/tris_MD/tris_hairpin_rep2_combined.xtc
+    - data/_aSyn/tris_MD/tris_hairpin_rep3_combined.xtc
+    - data/_aSyn/control_MD/control_rod_rep1_combined.xtc
+    - data/_aSyn/control_MD/control_rod_rep2_combined.xtc
+    - data/_aSyn/control_MD/control_rod_rep3_combined.xtc
+    - data/_aSyn/control_MD/control_coil_rep1_combined.xtc
+    - data/_aSyn/control_MD/control_coil_rep2_combined.xtc
+    - data/_aSyn/control_MD/control_coil_rep3_combined.xtc
+    - data/_aSyn/control_MD/control_hairpin_rep1_combined.xtc
+    - data/_aSyn/control_MD/control_hairpin_rep2_combined.xtc
+    - data/_aSyn/control_MD/control_hairpin_rep3_combined.xtc
+    - data/_aSyn/tris_MD/md_mol_center_coil.pdb
+    - data/_aSyn/control_MD/md.gro.pdb
+    - data/_aSyn/control_MD/md_with_chain.pdb
+    - data/_aSyn/shaw_MD/shaw_all_combined.xtc
+    - data/_aSyn/shaw_MD/shaw_top.pdb
+    - data/_aSyn/shaw_MD/frame_sources.csv

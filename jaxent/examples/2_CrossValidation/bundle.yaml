@@ -115,3 +115,19 @@ bundles:
     - artifacts/recovery_gulf_20261103/pop/p1_models.json
     - jaxent/examples/2_CrossValidation/analysis/_MoPrP_analysis_clusters_feature_spec_AF2_test/clusters/AF2_MSAss/AF2_MSAss_all_frames_features.csv
     - jaxent/examples/2_CrossValidation/analysis/_MoPrP_analysis_clusters_feature_spec_AF2_test/clusters/AF2_Filtered/AF2_Filtered_all_frames_features.csv
+  raw:
+    version: 1
+    gdrive_id: null
+    sha256: 68000d0ea6bc3cff4a600950b92d1dac8df35155da8facc5b49066588a8b8ad5
+    description: 'What e2e.sh features needs to rebuild the A101/k109 features (inputs: _featurise_a101_k109 and
+      _featurise_a101_k109_single4334) with fitting/jaxENT/featurise_CrossVal_MSAss_Filtered.py and the argv of their
+      manifest.json: the 500-representative trajectories of both AF2 pools, the max-pLDDT frame-4334 PDB (topology and
+      the single-structure ensemble) and the HDXrate poly pD 4.0 298 K intrinsic rates. moprp.times comes with inputs.'
+    upstream: 'AF2-MSAss pools clustered to 500 representatives each (data/cluster_traj.sh and the legacy clustering,
+      see the note in that script); the clustering itself is not rebuilt. Rates: HDXrate poly (PDLA), see
+      fitting/jaxENT/_moprp_kint_provenance.'
+    paths:
+    - data/_archived_MoPrP101/_cluster_MoPrP/clusters/all_clusters.xtc
+    - data/_archived_MoPrP101/_cluster_MoPrP_filtered/clusters/all_clusters.xtc
+    - data/MoPrP_max_plddt_4334.pdb
+    - data/_MoPrP/hdxrate_poly_pD4p0_298K_min.dat

@@ -1,10 +1,12 @@
 #!/usr/bin/env bash
 # End-to-end reproduction of the TeaA synthetic-recovery recipe (see REPRODUCE.md).
 #
-#   OUT=/abs/scratch/dir PY=/path/to/venv/bin/python bash e2e.sh smoke|splits|round1|select|round2|figures|all
+#   OUT=/abs/scratch/dir PY=/path/to/venv/bin/python bash e2e.sh smoke|splits|features|round1|select|round2|figures|all
 #
 #   splits   rebuild the seqclu3 pairs splits of $LAYOUT with splitdata_ISO.py from the noiseless target in the inputs
 #            bundle (target_frame_uptake/$LAYOUT) and compare them with the bundled splits (exact; plots not checked).
+#   features rebuild fit_features (iso_bi, iso_tri) from the trajectories of the raw bundle with featurise_ISO_TRI_BI.py
+#            --kint-provider jaxent into $OUT/features and compare them with the inputs bundle (exact; any LAYOUT).
 #   figures  regenerate the chapter figures and compare the plotted numbers (figure_data.yaml) with golden_figure_data/:
 #            FROM=golden (default) from the golden selection tables, values must be identical; FROM=run from
 #            $OUT/round{1,2}_$LAYOUT (after round1/select/round2), within the figure tolerances. `all` ends with it.
@@ -13,7 +15,7 @@
 #      JOBS (default 10), LAYOUT (residue|pepsin, default residue), E2E_DRY_RUN=1 (print, do not run),
 #      CAMPAIGN (select: campaign dir, default $OUT/round1_$LAYOUT), PRIOR_FROM (round2: round-1 campaign dir,
 #      default $OUT/round1_$LAYOUT; the golden round-1 dir also works), E2E_ALLOW_DIRTY=1 (run with modified tracked files).
-# Needs the `inputs` bundle (and `golden` for smoke / comparisons) unpacked into this example, see REPRODUCE.md.
+# Needs the `inputs` bundle (`golden` for smoke / comparisons, `raw` for features) unpacked into this example, see REPRODUCE.md.
 set -euo pipefail
 
 MODE=${1:-}
@@ -32,7 +34,7 @@ SELECT=$E/analysis/select_iso_recipe.py
 PLOT=$E/analysis/plot_iso_recipe_recovery.py
 
 die() { echo "e2e: $*" >&2; exit 2; }
-[[ $MODE =~ ^(smoke|splits|round1|select|round2|figures|all)$ ]] || die "usage: bash e2e.sh smoke|splits|round1|select|round2|figures|all"
+[[ $MODE =~ ^(smoke|splits|features|round1|select|round2|figures|all)$ ]] || die "usage: bash e2e.sh smoke|splits|features|round1|select|round2|figures|all"
 [[ -n $OUT ]] || die "OUT (absolute output root) is required"
 [[ $OUT = /* ]] || die "OUT must be an absolute path"
 OUT=$(realpath -m "$OUT")
@@ -152,7 +154,20 @@ do_splits() {
     --strata pairs "${SPLIT_FLAGS[@]}" --plot --dfrac-file "$ISC/target_frame_uptake/$LAYOUT/target_dfrac.dat" \
     --segs-file "$ISC/target_frame_uptake/$LAYOUT/target_segs.txt" --features-dir "$ISC/fit_features" \
     --ensemble iso_bi --output-dir "$new"
-  run "$PY" -I -m jaxent.examples.common.compare_splits "$new" "$ref"
+  run "$PY" -I -m jaxent.examples.common.compare_outputs "$new" "$ref"
+}
+
+do_features() {
+  # REPRODUCE.md step 1: only --kint-provider jaxent was recorded; the script's fixed trajectory paths and timepoints
+  # give the bundled features exactly.
+  check_bundles 0
+  run "$PY" -I -m jaxent.examples.common.bundles verify 1_IsoValidation_OMass raw --root "$REPO" \
+    || die "raw bundle missing: unpack it first (REPRODUCE.md)"
+  local new=$OUT/features
+  [[ $DRY == 1 || ! -e $new ]] || die "$new already exists: remove it or choose another OUT"
+  run "$PY" -I "$E/fitting/jaxENT/featurise_ISO_TRI_BI.py" --kint-provider jaxent --output-dir "$new"
+  run "$PY" -I -m jaxent.examples.common.compare_outputs "$new" "$ISC/fit_features" --label FEATURES \
+    --only 'features_*.npz' --only 'topology_*.json'
 }
 
 do_round1() {
@@ -198,6 +213,7 @@ do_figures() {   # FROM=golden|run, see the header
 case $MODE in
   smoke)  do_smoke ;;
   splits) do_splits ;;
+  features) do_features ;;
   round1) do_round1 ;;
   select) do_select ;;
   round2) do_round2 ;;

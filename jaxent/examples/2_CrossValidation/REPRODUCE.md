@@ -44,6 +44,7 @@ pass `--tarball <file>` to use a local copy instead.
 | `inputs` | `a8686144f63fc24478f49afbe62958a31607ed9ff5cd40f377475e1dd9cb3d6e` | 0.5 MB | example dir | everything (peptide data, A101/k109 features, template config, His-offset summary, state-ratio targets, cluster tables) |
 | `golden` | `ba29d126fb04c126560f550ff771890a74caa3c145cca890e4ef5973004a7626` (version 2) | 16 MB | example dir | `smoke`, `plot` (regression references from `_moprp_bv_prior_20261116`: manifest, bv_priors, p0 variants, one fit, four selection tables, narrative-bar csvs, 19 histories for p1/p2) |
 | `study` (optional) | `1b00f8ecd47ff28fcd16ecc17912837166448e45928d2f1c943b7758f0b8805c` | 0.4 MB | repository root (`root: repo`) | `hierarchy`; if present, `prepare` also cross-checks the tracked inputs against it |
+| `raw` (optional) | `68000d0ea6bc3cff4a600950b92d1dac8df35155da8facc5b49066588a8b8ad5` | 4 MB | example dir | `features` (the two 500-representative pool trajectories, the frame-4334 PDB, the HDXrate intrinsic rates) |
 
 ```bash
 for t in inputs golden study; do
@@ -56,9 +57,10 @@ Tracked in git (not in a bundle): `data/MoPrP_recipe_inputs/` (logp0 files, `rec
 including `p0_hierarchy.json`) and `data/_MoPrP/expfact_kint_pH4p4_298K_min.dat`.
 
 Upstream of the bundles (not re-run by `e2e.sh`): the raw AF2 pools and the 500-representative clustering
-(`data/cluster_traj.sh`, `analysis/cluster_LocalFeatures_PUF.py`), the per-frame features
-(`fitting/jaxENT/featurise_CrossVal_MSAss_Filtered.py`, A101 numbering, HDXrate poly pD 4.0 298 K intrinsic rates "k109")
-and the peptide table (`data/extract_data_ValDX.py`). The bundle `inputs` description lists each file's origin.
+(`data/cluster_traj.sh`, `analysis/cluster_LocalFeatures_PUF.py`) and the peptide table (`data/extract_data_ValDX.py`).
+The per-frame features (`fitting/jaxENT/featurise_CrossVal_MSAss_Filtered.py`, A101 numbering, HDXrate poly pD 4.0
+298 K intrinsic rates "k109", argv in each feature directory's `manifest.json`) are rebuilt from the `raw` tier by
+`e2e.sh features`. The bundle `inputs` description lists each file's origin.
 
 ## 3. Pipeline
 
@@ -115,6 +117,7 @@ The whole `_moprp_bv_prior_20261116` campaign (118 arms, 46,728 specs, 136 GB, 5
 export PY=<ISO>/venv/bin/python OUT=/abs/scratch/moprp_e2e JOBS=10
 bash jaxent/examples/2_CrossValidation/e2e.sh smoke       # minutes
 bash jaxent/examples/2_CrossValidation/e2e.sh splits      # seconds: prepare + splits phases, every fold set against golden
+bash jaxent/examples/2_CrossValidation/e2e.sh features    # seconds, needs raw: A101/k109 features against inputs (exact)
 bash jaxent/examples/2_CrossValidation/e2e.sh hierarchy   # needs the study tier
 bash jaxent/examples/2_CrossValidation/e2e.sh plot        # GOLDEN=1: golden selection csvs -> narrative bars
 bash jaxent/examples/2_CrossValidation/e2e.sh all         # HPC: priors, fit chain with selections, plot from $OUT
@@ -134,6 +137,9 @@ E2E_DRY_RUN=1 bash .../e2e.sh all                         # print every command 
 - `plot` (alias `figures`): regenerates the narrative figures and compares their plotted numbers (`narrative_folds.csv`,
   `narrative_summary.csv`) with golden through `figure_data.yaml`: identical with `GOLDEN=1`, within the figure tolerances
   with `GOLDEN=0`.
+- `features`: reruns `featurise_CrossVal_MSAss_Filtered.py` with the `manifest.json` argv of `_featurise_a101_k109`
+  and `_featurise_a101_k109_single4334` and requires their arrays and topologies exactly (`manifest.json` itself holds
+  paths and times and is not compared).
 - `hierarchy`: rebuilt `p0_hierarchy.json` (ignoring `built_utc`), p0/indicator txt files and `state_ratios_cumulative.json` equal the tracked/bundled copies.
 - Full run on HPC: `all` (ends with `plot` at `GOLDEN=0`, so the narrative numbers are checked within the figure tolerances:
   recovery 0.5 points, ESS 0.5 points, chi2 1 % relative, flags exact, KL 0.01); `pytest jaxent/tests/e2e -m e2e_full` also requires the

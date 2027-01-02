@@ -1,10 +1,14 @@
 #!/usr/bin/env bash
 # End-to-end reproduction of the alpha-synuclein "offset71" campaigns from the data bundles (see REPRODUCE.md).
 #
-#   OUT=/abs/path/outside/repo PY=/path/to/venv/bin/python bash e2e.sh smoke|splits|stage1|campaign|select|figures|all
+#   OUT=/abs/path/outside/repo PY=/path/to/venv/bin/python bash e2e.sh smoke|splits|features|stage1|campaign|select|figures|all
 #
 #   splits        rebuild the seqclu3_strat_segment_noNtip splits of all four conditions into $OUT/splits and compare
 #                 with the bundled splits (exact; the plot is not checked). The precision files are copied, not rebuilt.
+#   features      rebuild the BV features of $ENSEMBLES from the raw bundle into $OUT/features: Tris/Control 1.0, 0.5 and
+#                 0.25 us trajectories joined and cut from the replicates (data/assemble_md_trajectories.py), then
+#                 jaxent-featurise; compare with the inputs bundle (exact). ~40 min for all seven, ~4 GB of trajectories
+#                 in $OUT/features/trajectories while it runs (removed when every ensemble matches).
 #   PY            python used for everything, always called with -I (default: python)
 #   OUT           required, absolute output root, must be outside the repository checkout
 #   JOBS          parallel stage-2 jobs per campaign (default 10; campaign script: --jobs 10)
@@ -13,7 +17,7 @@
 #   E2E_ALLOW_DIRTY=1 run even with modified tracked files (refused by default)
 #   FROM          figures: golden (default; from the golden selections, identical numbers) or run (from $OUT)
 #
-# Expects `inputs` and `golden` unpacked into the example directory first (REPRODUCE.md, "Data").
+# Expects `inputs` and `golden` (features: `inputs` and `raw`) unpacked into the example directory first (REPRODUCE.md, "Data").
 # Flag sources: fitting/campaign_records/_campaign_offset71_20261208.sh (campaign), _release_snapshot_20261221/isolated_smoke_all.sh
 # (smoke), fitting/campaign_records/_plot_offset_20261207.sh and the docstrings of analysis/composite_*_aSyn.py (figures).
 set -euo pipefail
@@ -38,7 +42,7 @@ die() { echo "e2e: $*" >&2; exit 2; }
 run() { printf '+'; printf ' %q' "$@"; echo; if [ "$DRY" != 1 ]; then "$@"; fi; }
 step() { echo; echo "=== $* $(date +%T)"; }
 
-case $MODE in smoke|splits|stage1|campaign|select|figures|all) ;; *) die "usage: bash e2e.sh smoke|splits|stage1|campaign|select|figures|all";; esac
+case $MODE in smoke|splits|features|stage1|campaign|select|figures|all) ;; *) die "usage: bash e2e.sh smoke|splits|features|stage1|campaign|select|figures|all";; esac
 [ -n "${OUT:-}" ] || die "OUT (absolute output root) is required"
 case $OUT in /*) ;; *) die "OUT must be absolute: $OUT";; esac
 OUT_REAL=$(realpath -m "$OUT")
@@ -67,9 +71,10 @@ feat_dir() {
 campaign_dir() { echo "$OUT_REAL/_resPF_offset71_seqclu3_$1_SigmaMSE_2000"; }
 golden_dir()   { echo "$F/_resPF_offset71_seqclu3_$1_SigmaMSE_2000_$STAMP"; }
 
-# --- bundles: inputs for everything, golden for every comparison
+# --- bundles: inputs for everything, golden for every comparison (features: raw instead)
 step "verify bundles"
-for tier in inputs golden; do run "${PYI[@]}" -m jaxent.examples.common.bundles verify 4_aSyn $tier --root "$REPO"; done
+TIERS="inputs golden"; [ "$MODE" = features ] && TIERS="inputs raw"
+for tier in $TIERS; do run "${PYI[@]}" -m jaxent.examples.common.bundles verify 4_aSyn $tier --root "$REPO"; done
 [ "$DRY" = 1 ] || mkdir -p "$OUT_REAL"
 
 cmp_json() {   # JSON data equality (key order and formatting ignored)
@@ -116,8 +121,38 @@ do_splits() {
       --out-root "$s" --precision-root "$F/_datasplits" --precision-from $SPLIT
   for c in ${CONDITIONS//,/ }; do
     step "splits: $c against the bundle"
-    run "${PYI[@]}" -m jaxent.examples.common.compare_splits "$s/$c/$SPLIT" "$F/_datasplits/$c/$SPLIT" || failed=1
+    run "${PYI[@]}" -m jaxent.examples.common.compare_outputs "$s/$c/$SPLIT" "$F/_datasplits/$c/$SPLIT" || failed=1
   done
+  return $failed
+}
+
+do_features() {
+  # jaxent-featurise flags of data/featurise_benchmark.sh (Shaw-MD: the same, combine_shaw_trajectories.py docstring);
+  # topologies: tris md_mol_center_coil.pdb, control md_with_chain.pdb (md.gro order), shaw shaw_top.pdb
+  local s=$OUT_REAL/features t n c x top rel failed=0
+  t=$s/trajectories
+  [ "$DRY" = 1 ] || [ ! -e "$s" ] || die "$s already exists: remove it or choose another OUT"
+  for c in tris control; do
+    case " $ENSEMBLES " in *" $c"*) ;; *) continue;; esac
+    step "features: join and cut the $c replicates"
+    run "${PYI[@]}" "$E/data/assemble_md_trajectories.py" --condition $c --out-dir "$t"
+  done
+  for n in $ENSEMBLES; do
+    case $n in   # 1.0us = the joined replicates, 0.5us / 0.25us = their prefixes
+      shaw)          top=$D/shaw_MD/shaw_top.pdb;             x=$D/shaw_MD/shaw_all_combined.xtc;;
+      tris1.0us)     top=$D/tris_MD/md_mol_center_coil.pdb;   x=$t/tris_all_combined.xtc;;
+      control1.0us)  top=$D/control_MD/md_with_chain.pdb;     x=$t/control_all_combined.xtc;;
+      tris*)         top=$D/tris_MD/md_mol_center_coil.pdb;   x=$t/tris_all_combined_${n#tris}.xtc;;
+      control*)      top=$D/control_MD/md_with_chain.pdb;     x=$t/control_all_combined_${n#control}.xtc;;
+    esac
+    rel=$(feat_dir "$n"); rel=${rel#"$D"/}
+    step "features: $n"
+    run "${PYI[@]}" -m jaxent.cli.featurise --top_path "$top" --trajectory_path "$x" --output_dir "$s/$rel" \
+        --name "$n" bv --switch --peptide_trim 0
+    run "${PYI[@]}" -m jaxent.examples.common.compare_outputs "$s/$rel" "$(feat_dir "$n")" --label FEATURES \
+        --only features.npz --only topology.json || failed=1
+  done
+  if [ "$failed" = 0 ] && [ "$DRY" != 1 ]; then rm -rf "$t"; fi
   return $failed
 }
 
@@ -228,6 +263,7 @@ do_figures() {
 case $MODE in
   smoke)    do_smoke;;
   splits)   do_splits;;
+  features) do_features;;
   stage1)   do_stage1;;
   campaign) do_campaign;;
   select)   do_select;;

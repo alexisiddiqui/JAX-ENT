@@ -4,7 +4,9 @@ Both kinds drive the examples' own `e2e.sh` scripts, which hold the exact flags 
 
     pytest jaxent/tests/e2e -m e2e_smoke     # minutes: one fit per example against the golden bundle (limits: compare_runs.py)
     pytest jaxent/tests/e2e -m e2e_splits    # minutes: every thesis data split rebuilt by its own script from the inputs
-                            # bundle; the fold sets must equal the bundled splits exactly (compare_splits.py)
+                            # bundle; the fold sets must equal the bundled splits exactly (compare_outputs.py)
+    pytest jaxent/tests/e2e -m e2e_features  # ~45 min (aSyn ~40): every feature set the fits read rebuilt from the
+                            # trajectories of the raw bundle; must equal the features in the inputs bundle exactly
     pytest jaxent/tests/e2e -m e2e_figures   # minutes: every chapter figure regenerated from the golden selections; the numbers each
                             # figure plots must equal the golden figure data (figure_data.yaml per example)
     E2E_FULL_OUT=/abs/dir pytest jaxent/tests/e2e -m e2e_full
@@ -80,6 +82,19 @@ def test_splits(case, tmp_path):
         pytest.skip(f"{example}: bundles {SPLIT_TIERS[example]} not unpacked")
     stdout = run_e2e(example, "splits", tmp_path / case, env)
     assert "SPLITS MATCH" in stdout and "SPLITS DIFFER" not in stdout
+
+
+FEATURE_TIERS = ("inputs", "raw")
+
+
+@pytest.mark.e2e_features
+@pytest.mark.parametrize("case", ["teaa_residue", "moprp", "asyn"])   # TeaA's features do not depend on the layout
+def test_features(case, tmp_path):
+    example, env = CASES[case]
+    if not bundles_present(example, FEATURE_TIERS):
+        pytest.skip(f"{example}: bundles {FEATURE_TIERS} not unpacked")
+    stdout = run_e2e(example, "features", tmp_path / case, env)
+    assert "FEATURES MATCH" in stdout and "FEATURES DIFFER" not in stdout
 
 
 def missing(reason):

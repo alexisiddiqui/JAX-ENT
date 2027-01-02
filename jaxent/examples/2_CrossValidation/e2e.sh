@@ -1,10 +1,12 @@
 #!/usr/bin/env bash
 # End-to-end / regression driver for the MoPrP example (2_CrossValidation).  See REPRODUCE.md.
 #
-#   OUT=/abs/scratch PY=/path/to/venv/bin/python bash e2e.sh smoke|splits|hierarchy|priors|fits|select|plot|all
+#   OUT=/abs/scratch PY=/path/to/venv/bin/python bash e2e.sh smoke|splits|features|hierarchy|priors|fits|select|plot|all
 #
 #   splits     rebuild every fold set (blocks, sequence_cluster_stratified, stratified_pairs, sequence_cluster_pairs)
 #              with the runner's prepare + splits phases into $OUT/splits and compare with the golden datasplits (exact).
+#   features   rebuild the A101/k109 features (both AF2 pools, and the single-structure frame-4334 set) from the raw
+#              bundle with featurise_CrossVal_MSAss_Filtered.py into $OUT/features and compare with inputs (exact).
 #   smoke      prepare + pool-prior + his-prior + ONE fit, then p1-prior / p2-prior from the golden selections, all
 #              against golden (limits: common/compare_runs.py).  Minutes.  Needs the inputs + golden bundles.
 #   hierarchy  rebuild p0_hierarchy.json / state_ratios_cumulative.json from the study tier (optional bundle) in a
@@ -35,7 +37,7 @@ DRY=${E2E_DRY_RUN:-0}
 STAGE=${1:-}
 
 die() { echo "e2e.sh: $*" >&2; exit 2; }
-[[ -n $STAGE ]] || die "usage: OUT=<abs dir> bash e2e.sh smoke|splits|hierarchy|priors|fits|select|plot|all"
+[[ -n $STAGE ]] || die "usage: OUT=<abs dir> bash e2e.sh smoke|splits|features|hierarchy|priors|fits|select|plot|all"
 [[ -n ${OUT:-} ]] || die "OUT (absolute output root) is required"
 [[ $OUT == /* ]] || die "OUT must be an absolute path"
 OUT=$(realpath -m "$OUT")
@@ -183,7 +185,25 @@ do_splits() {
   [[ $DRY == 1 || ! -e $s ]] || die "$s already exists: remove it or choose another OUT"
   run "${PYI[@]}" "$RUNNER" --phase prepare --output-dir "$s"      # blocks + sequence_cluster_stratified
   run "${PYI[@]}" "$RUNNER" --phase splits --output-dir "$s"       # stratified_pairs + sequence_cluster_pairs
-  run "${PYI[@]}" -m jaxent.examples.common.compare_splits "$s/datasplits" "$GOLD/datasplits"
+  run "${PYI[@]}" -m jaxent.examples.common.compare_outputs "$s/datasplits" "$GOLD/datasplits"
+}
+
+do_features() {
+  # argv: script_args of the bundled _featurise_a101_k109{,_single4334}/manifest.json (paths made local)
+  step "features: A101/k109 features from the raw bundle, against inputs"; verify_tier inputs; verify_tier raw
+  local f=$OUT/features d=$E/data status=0 s
+  [[ $DRY == 1 || ! -e $f ]] || die "$f already exists: remove it or choose another OUT"
+  local args=(--structure 101 --kint-file "$d/_MoPrP/hdxrate_poly_pD4p0_298K_min.dat" --contact-environment all
+              --plain-names --modes switched)
+  run "${PYI[@]}" "$E/fitting/jaxENT/featurise_CrossVal_MSAss_Filtered.py" "${args[@]}" --output-dir "$f/_featurise_a101_k109"
+  run "${PYI[@]}" "$E/fitting/jaxENT/featurise_CrossVal_MSAss_Filtered.py" "${args[@]}" \
+      --output-dir "$f/_featurise_a101_k109_single4334" \
+      --trajectory "AF2_MSAss=$d/MoPrP_max_plddt_4334.pdb" --trajectory "AF2_filtered=$d/MoPrP_max_plddt_4334.pdb"
+  for s in _featurise_a101_k109 _featurise_a101_k109_single4334; do   # manifest.json holds paths and times: not compared
+    run "${PYI[@]}" -m jaxent.examples.common.compare_outputs "$f/$s" "$E/fitting/jaxENT/$s" --label FEATURES \
+        --only 'features_*.npz' --only 'topology_*.json' || status=1
+  done
+  return $status
 }
 
 do_hierarchy() {
@@ -268,6 +288,7 @@ GOLD_SRC_LABEL=$GOLDEN
 case $STAGE in
   smoke)     do_smoke ;;
   splits)    do_splits ;;
+  features)  do_features ;;
   hierarchy) do_hierarchy ;;
   priors)    verify_tier inputs; do_priors "$CAMP" ;;
   fits)      verify_tier inputs; do_fits ;;
