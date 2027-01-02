@@ -159,6 +159,8 @@ def run_optimization(
     inner_step_size: float = 1.0,
     model_step_decay_steps: int | None = None,
     model_step_decay_final: float = 0.0,
+    frame_step_decay_steps: int | None = None,
+    frame_step_decay_final: float = 0.0,
     frame_group_ids=None,
     frame_group_masses=None,
     extra_frame_losses: Sequence[tuple[str, JaxEnt_Loss, object, float]] = (),
@@ -206,6 +208,8 @@ def run_optimization(
         inner_step_size = getattr(opt_config, "inner_step_size", 1.0)
         model_step_decay_steps = getattr(opt_config, "model_step_decay_steps", None)
         model_step_decay_final = getattr(opt_config, "model_step_decay_final", 0.0)
+        frame_step_decay_steps = getattr(opt_config, "frame_step_decay_steps", None)
+        frame_step_decay_final = getattr(opt_config, "frame_step_decay_final", 0.0)
         if opt_config.convergence_rates is not None:
             convergence = opt_config.convergence_rates
         if opt_config.covariance_matrix_path and cov_matrix is None:
@@ -329,6 +333,8 @@ def run_optimization(
             inner_step_size=inner_step_size,
             model_step_decay_steps=model_step_decay_steps,
             model_step_decay_final=model_step_decay_final,
+            frame_step_decay_steps=frame_step_decay_steps,
+            frame_step_decay_final=frame_step_decay_final,
             frame_group_ids=frame_group_ids,
             frame_group_masses=frame_group_masses,
         )
@@ -402,6 +408,8 @@ def run_optimization(
                 "inner_step_size": inner_step_size,
                 "model_step_decay_steps": model_step_decay_steps,
                 "model_step_decay_final": model_step_decay_final,
+                "frame_step_decay_steps": frame_step_decay_steps,
+                "frame_step_decay_final": frame_step_decay_final,
                 "frame_group_masses": (None if frame_group_masses is None
                                        else [float(x) for x in frame_group_masses]),
                 "extra_frame_losses": [{"name": e[0], "weight": float(e[3])} for e in extra_frame_losses],

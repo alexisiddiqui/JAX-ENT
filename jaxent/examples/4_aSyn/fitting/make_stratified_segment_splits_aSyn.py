@@ -87,6 +87,11 @@ def main():
     ap.add_argument("--n-clusters", type=int, default=3)
     ap.add_argument("--name", default=None, help="default: seqclu<k>_strat_segment_noNtip")
     ap.add_argument("--precision-from", default="sequence_cluster_noNtip")
+    ap.add_argument("--out-root", type=Path, default=SPLITS,
+                    help="write <out-root>/<condition>/<name> (default: fitting/_datasplits)")
+    ap.add_argument("--precision-root", type=Path, default=SPLITS,
+                    help="copy the precision files from <precision-root>/<condition>/<precision-from> "
+                         "(default: fitting/_datasplits)")
     args = ap.parse_args()
     name = args.name or f"seqclu{args.n_clusters}_strat_segment_noNtip"
     seg = segments()
@@ -114,18 +119,18 @@ def main():
         res = [int(t.residues[0]) for t in top]
         if res != res_ref:
             raise ValueError(f"{cond}: residue list differs from {REFERENCE}")
-        out = SPLITS / cond / name
+        out = args.out_root / cond / name
         for k in range(N_SPLITS):
             d = out / f"split_{k:03d}"; d.mkdir(parents=True, exist_ok=True)
             for part, want in (("train", True), ("val", False)):
                 idx = [i for i in keep if assign[k][res[i]] is want]
                 pt.PTSerialiser.save_list_to_json([top[i] for i in idx], d / f"{part}_topology.json")
                 df.iloc[idx].to_csv(d / f"{part}_dfrac.csv", index=False)
-        src = SPLITS / cond / args.precision_from
+        src = args.precision_root / cond / args.precision_from
         for f in ("precision_measured.npz", "precision_measured_sigma.csv"):
             shutil.copy2(src / f, out / f)
         (out / "split_info.json").write_text(json.dumps(info, indent=2))
-    plot(assign, val_ref, seg_of, strata, SPLITS / REFERENCE / name / "stratified_splits.png", name)
+    plot(assign, val_ref, seg_of, strata, args.out_root / REFERENCE / name / "stratified_splits.png", name)
 
 
 def plot(assign, val_ref, seg_of, strata, path, name):

@@ -178,3 +178,22 @@ def test_default_strata_unchanged():
     assert residues(a[0]) == residues(b[0])
     with pytest.raises(ValueError, match="strata"):
         make_splitter(residue_pfs()).sequence_cluster_stratified_split(strata="bogus")
+
+
+@pytest.mark.parametrize("strata", ["alternating", "pairs"])
+def test_split_does_not_depend_on_input_order(strata):
+    """Evenly tiled spans give k-means tied optima; the split must not depend on the order datapoints arrive in."""
+    data = overlapping_peptides()
+
+    def fi(dps):
+        return sorted(int(d.top.fragment_index) for d in dps)
+
+    for seed in range(0, 42 * 10, 42):
+        ref = fi(make_splitter(data, seed).sequence_cluster_stratified_split(
+            n_clusters=3, peptide_disjoint=True, strata=strata)[0])
+        for perm in range(5):
+            order = np.random.default_rng(perm).permutation(len(data))
+            shuffled = [data[i] for i in order]
+            train = make_splitter(shuffled, seed).sequence_cluster_stratified_split(
+                n_clusters=3, peptide_disjoint=True, strata=strata)[0]
+            assert fi(train) == ref, f"seed {seed}, permutation {perm}"

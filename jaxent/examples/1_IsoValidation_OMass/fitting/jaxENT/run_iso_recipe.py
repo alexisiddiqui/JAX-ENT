@@ -18,7 +18,8 @@ Fit (common.optimization.run_optimization, compiled): BV_model standard uptake f
 "frame_uptake" (the target's semantics), bc 0.35 / bh 2.0 fixed; hdx_uptake_sigma_MSE_loss with precision
 diag(1/sigma^2) (trace-normalised by the loader); frame_regularizer maxent_reverse_KL_logp0_loss with uniform log p0,
 start uniform; Adam, learning_rate 1.0 (gradient pre-scale), inner_step_size 0.1, 2000 steps, forward_model_scaling
-1000, EMA 0.5 (the aSyn residue-PF campaign settings).
+1000, EMA 0.5 (the aSyn residue-PF campaign settings). Since 2026-12-26 the frame-weight step decays (cosine) from 0.1
+to 1 % of it over the fit; earlier campaigns used a constant step.
 
 Splits and S grid are fixed at --phase prepare (--splits-dir, --s-grid-n; stored in manifest.json settings and read
 back by every later phase and by the selection script). Defaults reproduce recipe_seqclu3_20261114.
@@ -66,6 +67,8 @@ import time
 
 import numpy as np
 
+from jaxent.examples.common.provenance import provenance
+
 HERE = Path(__file__).resolve().parent
 EXAMPLE = HERE.parents[1]
 REPO = EXAMPLE.parents[2]
@@ -92,6 +95,7 @@ TIMEPOINTS = (0.167, 1.0, 10.0, 60.0, 120.0)
 BC, BH = 0.35, 2.0
 N_STEPS = 2000
 INNER_STEP = 0.1
+FRAME_STEP_DECAY_FINAL = 0.01   # frame-weight Adam step: cosine decay to this fraction over the fit (2026-12-26)
 OPT = dict(learning_rate=1.0, optimizer="adam", ema_alpha=0.5, forward_model_scaling=1000.0, step_chunk_size=100,
            lr_adjustment=True, convergence_rates=[1e-1, 1e-2, 1e-3, 1e-4, 1e-5, 1e-6, 1e-7, 1e-8], tolerance=1e-10)
 
@@ -370,6 +374,7 @@ def run_fit(spec):
         train, val, full, _ = loading.load_experimental_data("", str(spec.datasplit_dir), SPLIT_TYPE, spec.split_idx)
     model = configured_model()
     options = OptimizationConfig(**OPT, n_steps=spec.n_steps, inner_step_size=spec.inner_step_size,
+                                 frame_step_decay_steps=spec.n_steps, frame_step_decay_final=FRAME_STEP_DECAY_FINAL,
                                  covariance_matrix_path=str(spec.precision_path))
     loss = LossConfig(primary_loss="hdx_uptake_sigma_MSE_loss", maxent_scaling=spec.maxent_scaling,
                       optimize_bv_params=False)
@@ -507,7 +512,7 @@ def main():
                   TARGET / "target_state_labels.npy"]
         inputs += [splits_src / f"split_{k:03d}" / f"{p}_topology.json" for k in range(N_SPLITS) for p in ("train", "val")]
         inputs += [FEATURES / f"{p}_{e}.{x}" for e in ENSEMBLES for p, x in (("features", "npz"), ("topology", "json"))]
-        manifest.update(created_utc=datetime.now(timezone.utc).isoformat(), git=git_head(),
+        manifest.update(created_utc=datetime.now(timezone.utc).isoformat(), git=git_head(), provenance=provenance(REPO),
                         optimization_code_sha256=fitting_code_sha256(), input_sha256={str(p): digest(p) for p in inputs},
                         noise=info, split_sizes={k: {p: len(v) for p, v in m.items()} for k, m in membership.items()},
                         settings=dict(S_grid=s_grid, splits_dir=str(splits_src), layout=args.layout,
@@ -518,6 +523,7 @@ def main():
                                                    "maxent_reverse_KL_logp0_loss, pooled p0 (settings.prior), start p0"),
                                       opt=OPT,
                                       inner_step_size=INNER_STEP, n_steps=N_STEPS,
+                                      frame_step_decay_final=FRAME_STEP_DECAY_FINAL,
                                       strength_mapping="maxent_scaling S_p = 2 S / sigma^2"))
         write_json(mpath, manifest)
         print(f"prepared {args.output_dir}: {json.dumps(manifest['split_sizes'])}")
@@ -533,7 +539,7 @@ def main():
                         s_indices=None if not args.s_indices else {int(s) for s in args.s_indices.split(",")},
                         n_steps=args.n_steps)
     manifest.setdefault("fit_phases", []).append(dict(utc=datetime.now(timezone.utc).isoformat(), argv=sys.argv,
-                                                      git=git_head(), n_specs=len(specs)))
+                                                      git=git_head(), provenance=provenance(REPO), n_specs=len(specs)))
     known = {s["run_id"]: s for s in manifest.get("specs", [])}
     known.update({s.run_id: dict(asdict(s), run_id=s.run_id) for s in specs})
     manifest["specs"] = sorted(known.values(), key=lambda s: s["run_id"])

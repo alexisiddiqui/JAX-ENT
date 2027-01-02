@@ -132,6 +132,7 @@ def run_conditions_sweep(
     fixed_bv_params: dict | None = None,
     regulariser: str = "convexKL",
     inner_step_size: float = 1.0,
+    frame_step_decay_final: float | None = None,
     precision_name: str | None = None,
 ) -> dict:
     """
@@ -329,6 +330,8 @@ def run_conditions_sweep(
                             model_parameters_lr_scale=model_parameters_lr_scale,
                             optimizer="adam",
                             inner_step_size=inner_step_size,
+                            frame_step_decay_steps=None if frame_step_decay_final is None else n_steps,
+                            frame_step_decay_final=frame_step_decay_final or 0.0,
                         )
                         extra = {}
                         if regulariser == "reverseKL":
@@ -431,6 +434,7 @@ def run_all_conditions(
     fixed_bv_params: dict | None = None,
     regulariser: str = "convexKL",
     inner_step_size: float = 1.0,
+    frame_step_decay_final: float | None = None,
     precision_name: str | None = None,
 ) -> List[dict]:
     """Run sweep for all conditions with MSE loss."""
@@ -473,6 +477,7 @@ def run_all_conditions(
                 fixed_bv_params=fixed_bv_params,
                 regulariser=regulariser,
                 inner_step_size=inner_step_size,
+                frame_step_decay_final=frame_step_decay_final,
                 precision_name=precision_name,
             )
             all_results.append(result)
@@ -651,6 +656,13 @@ def main():
         help="Base-optimiser (Adam) step size (OptimizationConfig.inner_step_size); 1.0 = historical.",
     )
     parser.add_argument(
+        "--frame-step-decay-final",
+        type=float,
+        default=None,
+        help="Cosine-decay the frame-weight step to this fraction of --inner-step-size over --n-steps "
+             "(default: constant step).",
+    )
+    parser.add_argument(
         "--precision-name",
         type=str,
         default=None,
@@ -728,6 +740,7 @@ def main():
             fixed_bv_params=fixed_bv_params,
             regulariser=args.regulariser,
             inner_step_size=args.inner_step_size,
+            frame_step_decay_final=args.frame_step_decay_final,
             precision_name=args.precision_name,
         )
 
@@ -750,6 +763,7 @@ def main():
             fixed_bv_params=fixed_bv_params,
             regulariser=args.regulariser,
             inner_step_size=args.inner_step_size,
+            frame_step_decay_final=args.frame_step_decay_final,
             precision_name=args.precision_name,
         )
 

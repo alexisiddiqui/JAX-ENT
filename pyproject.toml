@@ -42,6 +42,13 @@ testpaths = [
 pythonpath = [
     "jaxent/src"
 ]
+markers = [
+    "e2e_smoke: one fit per chapter example against the golden bundle, within the limits of compare_runs.py (minutes; run with -m e2e_smoke)",
+    "e2e_splits: every thesis data split rebuilt from the inputs bundle and compared exactly with the bundled splits (minutes; run with -m e2e_splits)",
+    "e2e_features: every feature set rebuilt from the trajectories of the raw bundle and compared exactly with the inputs bundle (~45 min; run with -m e2e_features)",
+    "e2e_figures: every chapter figure regenerated from the golden selections, plotted numbers against the golden figure data (minutes; run with -m e2e_figures)",
+    "e2e_full: checks the full campaigns in E2E_FULL_OUT against the golden selections (run with -m e2e_full)",
+]
 
 
 [build-system]

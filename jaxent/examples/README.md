@@ -8,7 +8,7 @@ Each supported example reproduces one experiment of the thesis chapter from vers
 | `2_CrossValidation` | MoPrP uptake and opening restraints | [REPRODUCE.md](2_CrossValidation/REPRODUCE.md) | `e2e.sh` |
 | `4_aSyn` | α-synuclein conditions and sampling | [REPRODUCE.md](4_aSyn/REPRODUCE.md) | `e2e.sh` |
 | `predict_traj` | directory-level and clustered trajectory prediction | [README.md](predict_traj/README.md) | – |
-| `common` | shared loading, optimisation, losses, plotting, `bundles.py`, `compare_runs.py` | – | – |
+| `common` | shared loading, optimisation, losses, plotting, `bundles.py`, `compare_runs.py`, `compare_picks.py`, `compare_outputs.py` | – | – |
 
 ## Quick check
 
@@ -25,7 +25,24 @@ python -m jaxent.examples.common.bundles unpack 4_aSyn golden --dest .
 PY=python OUT=/tmp/jaxent_e2e bash jaxent/examples/4_aSyn/e2e.sh smoke
 ```
 
-The smoke stage of every example is bitwise identical to the saved campaign result on CPU with the pinned versions.
+With the pinned versions, the smoke stage of every example matches the saved campaign result: bitwise on the processor
+type that made it (AVX-512), and within the small limits listed in `common/compare_runs.py` on another one.
+
+## Regression tests
+
+With all bundles unpacked, `pytest jaxent/tests/e2e -m e2e_smoke` runs the smoke stage of every example (TeaA residue and pepsin,
+MoPrP, aSyn; about 6 min on 10 cores) against the golden runs. `pytest jaxent/tests/e2e -m e2e_splits` rebuilds every data split the chapters use with
+its own script from the `inputs` bundle (under a minute) and requires the same folds, file for file, as the bundled
+splits (`common/compare_outputs.py`; split plots are not compared). With the `raw` bundles (trajectories, 2.6 GB in all),
+`pytest jaxent/tests/e2e -m e2e_features` rebuilds every feature set the fits read (about 45 min, 40 of them aSyn) and
+requires the arrays of the `inputs` bundle exactly. `pytest jaxent/tests/e2e -m e2e_figures` regenerates every
+chapter figure from the golden selections (about 5 min) and compares the numbers each figure plots with the golden
+figure data (`<example>/figure_data.yaml`, `common/compare_figure_data.py`). The full campaigns run on SLURM with
+[slurm/submit.sh](slurm/README.md), which ends with `pytest jaxent/tests/e2e -m e2e_full`: every selection is recomputed from the new
+fits and compared with the golden tables (`common/compare_picks.py`: the strengths behind the chapter figures must agree,
+other differences are listed), and every figure is regenerated and checked within its tolerances. `e2e.sh` refuses to run with modified tracked files
+(`E2E_ALLOW_DIRTY=1` overrides), and the run manifests record the command line, package versions and git state
+(`common/provenance.py`).
 
 ## Not in this release
 

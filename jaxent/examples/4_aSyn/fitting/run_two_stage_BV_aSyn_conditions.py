@@ -14,7 +14,8 @@ parameters pinned to the stage-1 values of the same condition / arm / split and 
 Residue-PF scaled-BV mode (``--stage1 scale20-80``, 2026-11-12): stage 1 is
 ``calibrate_bv_scale_aSyn.py`` (one scale s per condition on residues 20-80, uniform weights, (bc, bh) =
 s * (0.35, 2.0)); stage 2 sweeps the S grid ``SCALE_MAXENT`` with ``--regulariser reverseKL
---inner-step-size 0.1`` (KL(w||uniform), weight 1/S, Adam step 0.1), BV pinned, 3 sequence-cluster splits;
+--inner-step-size 0.1 --frame-step-decay-final 0.01`` (KL(w||uniform), weight 1/S, Adam step 0.1 decaying to 1 % of
+it over the fit; constant before 2026-12-26), BV pinned, 3 sequence-cluster splits;
 then ``analysis/select_asyn_residue_pf.py`` (rule D / GCI vs val-MSE) instead of the comprehensive analysis.
 
 Offset mode (``--stage1 scale20-80 --bv-approach offset --anchor 19-21,71-76``, 2026-12-07): stage 1 sets one
@@ -36,6 +37,8 @@ import subprocess
 import sys
 import time
 
+from jaxent.examples.common.provenance import provenance
+
 HERE = Path(__file__).resolve().parent
 EX = HERE.parent
 OPTIMISE = HERE/"optimise_aSyn_conditions_BV.py"
@@ -48,8 +51,8 @@ N_SPLITS = 3
 CALIBRATE = HERE/"calibrate_bv_scale_aSyn.py"
 SELECT = EX/"analysis"/"select_asyn_residue_pf.py"
 SCALE_MAXENT = (0.3, 0.5, 0.7, 1.0, 1.5, 2.0, 3.0, 4.0, 6.0, 10.0, 20.0, 50.0)  # pilot: ESS 91 % at 1, 2 % at 10
-SCALE_OPTIONS = ["--regulariser", "reverseKL", "--inner-step-size", "0.1", "--bvreg-range", "0,0",
-                 "--n-replicates", str(3)]
+SCALE_OPTIONS = ["--regulariser", "reverseKL", "--inner-step-size", "0.1",
+                 "--frame-step-decay-final", "0.01", "--bvreg-range", "0,0", "--n-replicates", str(3)]
 COMMON = ["--loss-function", "MSE", "--bv-reg-function", "L1", "--split-types", SPLIT_TYPE,
           "--initial-steps", "0", "--initial-learning-rate", "1.0", "--learning-rate", "1.0",
           "--ema-alpha", "0.5", "--forward-model-scaling", "1000.0", "--model-parameters-lr-scale", "1.0"]
@@ -157,6 +160,7 @@ def main():
     print(f"Stage 2: {len(cmds)} sweep jobs x {N_SPLITS} splits, BV fixed", flush=True)
     out.mkdir(parents=True, exist_ok=True)
     (out/"two_stage_manifest.json").write_text(json.dumps(dict(
+        provenance=provenance(EX.parents[2]),
         created=ts, n_steps=a.n_steps, maxent=list(maxent), bv_reg=list(BVREG), conditions=list(conditions),
         stage1_dir=str(stage1), fitted_bv_params=params, optimiser_settings=COMMON,
         note="stage 1: bc/bh fitted with frame weights frozen (L1 to defaults, weight = bv_reg); "
@@ -199,6 +203,7 @@ def run_scale_campaign(a):
             for cond in conditions for m in maxent]
     out.mkdir(parents=True, exist_ok=True)
     (out/"scale_campaign_manifest.json").write_text(json.dumps(dict(
+        provenance=provenance(EX.parents[2]),
         created=ts, n_steps=a.n_steps, maxent=list(maxent), conditions=list(conditions), stage1_dir=str(stage1),
         fixed_bv_params=json.loads(pjson.read_text()), options=SCALE_OPTIONS+common,
         bv_approach=a.bv_approach, anchor=a.anchor if a.bv_approach == "offset" else None,

@@ -1705,7 +1705,11 @@ class DataSplitter:
 
         # Step 3: k-means on group spans; clusters ordered by sequence position
         n_clusters = max(1, min(n_clusters, len(keys)))
-        labels = KMeans(n_clusters=n_clusters, random_state=self.random_seed, n_init=10).fit_predict(spans)
+        # k-means sees the spans sorted by (start, end), so the clustering does not depend on input order
+        # (rows with equal start and end are identical, so their relative order cannot matter)
+        order = np.lexsort((spans[:, 1], spans[:, 0]))
+        labels = np.empty(len(keys), dtype=int)
+        labels[order] = KMeans(n_clusters=n_clusters, random_state=self.random_seed, n_init=10).fit_predict(spans[order])
         cluster_order = sorted(set(labels), key=lambda c: spans[labels == c, 0].mean())
         print(f"Clustered {len(keys)} groups into {n_clusters} sequence clusters")
 

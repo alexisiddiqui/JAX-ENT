@@ -1,21 +1,27 @@
 #!/usr/bin/env bash
 # End-to-end / regression driver for the MoPrP example (2_CrossValidation).  See REPRODUCE.md.
 #
-#   OUT=/abs/scratch PY=/path/to/venv/bin/python bash e2e.sh smoke|hierarchy|priors|fits|select|plot|all
+#   OUT=/abs/scratch PY=/path/to/venv/bin/python bash e2e.sh smoke|splits|features|hierarchy|priors|fits|select|plot|all
 #
-#   smoke      prepare + pool-prior + his-prior + ONE fit (bitwise vs golden), then p1-prior / p2-prior from the
-#              golden selections (npz vs golden).  Minutes.  Needs the inputs + golden bundles.
+#   splits     rebuild every fold set (blocks, sequence_cluster_stratified, stratified_pairs, sequence_cluster_pairs)
+#              with the runner's prepare + splits phases into $OUT/splits and compare with the golden datasplits (exact).
+#   features   rebuild the A101/k109 features (both AF2 pools, and the single-structure frame-4334 set) from the raw
+#              bundle with featurise_CrossVal_MSAss_Filtered.py into $OUT/features and compare with inputs (exact).
+#   smoke      prepare + pool-prior + his-prior + ONE fit, then p1-prior / p2-prior from the golden selections, all
+#              against golden (limits: common/compare_runs.py).  Minutes.  Needs the inputs + golden bundles.
 #   hierarchy  rebuild p0_hierarchy.json / state_ratios_cumulative.json from the study tier (optional bundle) in a
 #              scratch tree and diff against the tracked / bundled copies.
 #   priors     prepare, pool-prior, his-prior into $OUT/campaign.
 #   fits       the chapter fit chain into $OUT/campaign (fit -> select -> p1-prior -> fit -> select -> p2-prior ->
 #              fit -> select: later arms need the earlier selections).  ~13 h at JOBS=10 (see REPRODUCE.md).
 #   select     the four selections behind the narrative bars, from the fits already in $OUT/campaign.
-#   plot       narrative bars; GOLDEN=1 (default) reads the golden selection CSVs, GOLDEN=0 reads $OUT/analysis.
+#   plot       narrative bars and their plotted numbers against figure_data.yaml; GOLDEN=1 (default) reads the golden
+#              selection CSVs (numbers must be identical), GOLDEN=0 reads $OUT/analysis (figure tolerances). Alias: figures.
 #   all        hierarchy (if the study tier is present), priors, fits (incl. selects), plot with GOLDEN=0.
 #
 # Env: PY (default python; always called with -I), OUT (required, absolute, outside the repo), JOBS (default 10),
-#      GOLDEN (plot, default 1), TOL (relative tolerance of the plot csv diff, default 1e-9), E2E_DRY_RUN=1 (print only).
+#      GOLDEN (plot, default 1), E2E_DRY_RUN=1 (print only),
+#      E2E_ALLOW_DIRTY=1 (run with modified tracked files).
 set -euo pipefail
 
 E=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)       # .../jaxent/examples/2_CrossValidation
@@ -27,16 +33,22 @@ PYBIN=${PY:-python}
 PYI=("$PYBIN" -I)
 JOBS=${JOBS:-10}
 GOLDEN=${GOLDEN:-1}
-TOL=${TOL:-1e-9}
 DRY=${E2E_DRY_RUN:-0}
 STAGE=${1:-}
 
 die() { echo "e2e.sh: $*" >&2; exit 2; }
-[[ -n $STAGE ]] || die "usage: OUT=<abs dir> bash e2e.sh smoke|hierarchy|priors|fits|select|plot|all"
+[[ -n $STAGE ]] || die "usage: OUT=<abs dir> bash e2e.sh smoke|splits|features|hierarchy|priors|fits|select|plot|all"
 [[ -n ${OUT:-} ]] || die "OUT (absolute output root) is required"
 [[ $OUT == /* ]] || die "OUT must be an absolute path"
 OUT=$(realpath -m "$OUT")
 case "$OUT/" in "$ROOT"/*|"$ROOT/") die "OUT ($OUT) is inside the repository ($ROOT); choose a scratch directory" ;; esac
+
+# Results must come from committed code: refuse to run with modified tracked files (E2E_ALLOW_DIRTY=1 overrides).
+# Outside a git checkout (exported or installed tree) the code hashes in the run manifests pin the code instead.
+if [[ $DRY != 1 && ${E2E_ALLOW_DIRTY:-0} != 1 ]] && git -C "$ROOT" rev-parse --git-dir >/dev/null 2>&1 \
+    && [[ -n $(git -C "$ROOT" status --porcelain --untracked-files=no) ]]; then
+  die "tracked files are modified in $ROOT: commit them first, or set E2E_ALLOW_DIRTY=1"
+fi
 
 RUNNER=$E/fitting/jaxENT/run_moprp_recipe_sidecars.py
 SELECT=$E/analysis/select_moprp_recipe_sidecars.py
@@ -73,54 +85,37 @@ step() { printf '\n== %s\n' "$*"; }
 verify_tier() { run "${PYI[@]}" -m jaxent.examples.common.bundles verify 2_CrossValidation "$1" --root "$ROOT"; }
 
 # ----------------------------------------------------------------------------------------- python comparators
-cmp_bv_priors() {   # new golden : equal as data on the shared prior entries, ignoring keys named "source"
+cmp_bv_priors() {   # new golden : equal on the shared prior entries (numbers to 1e-9), ignoring keys named "source"
   printf '+ compare bv_priors %s vs %s (ignoring "source")\n' "$1" "$2"; [[ $DRY == 1 ]] && return 0
   "${PYI[@]}" - "$1" "$2" <<'PYEOF'
-import json, sys
+import json, math, sys
 n, g = (json.load(open(p)) for p in sys.argv[1:3])
 strip = lambda o: {k: strip(v) for k, v in o.items() if k != "source"} if isinstance(o, dict) else (
     [strip(x) for x in o] if isinstance(o, list) else o)
+def same(a, b):    # medians and offsets round in the last digits on another processor type
+    if isinstance(a, dict) and isinstance(b, dict):
+        return a.keys() == b.keys() and all(same(a[k], b[k]) for k in b)
+    if isinstance(a, list) and isinstance(b, list):
+        return len(a) == len(b) and all(map(same, a, b))
+    if isinstance(a, float) and isinstance(b, float):
+        return a == b or math.isclose(a, b, rel_tol=1e-9)
+    return type(a) is type(b) and a == b
 need = {"cal-ens-offset", "cal-single-offset", "cal-pool-offset", "cal-poolhis-offset"}
 # priors not built in this run (poolall*: separate phases, not in the chapter) are empty placeholders in the new file
 common = sorted(k for k in set(n["priors"]) & set(g["priors"]) if n["priors"][k])
-bad = [k for k in common if strip(n["priors"][k]) != strip(g["priors"][k])]
+bad = [k for k in common if not same(strip(n["priors"][k]), strip(g["priors"][k]))]
 if bad or not need <= set(common) or n["bv_default"] != g["bv_default"]:
     sys.exit(f"bv_priors MISMATCH: differing {bad}, missing {sorted(need - set(common))}")
-print(f"bv_priors OK: {len(common)} entries identical ({', '.join(common)})")
+print(f"bv_priors OK: {len(common)} entries equal to 1e-9 ({', '.join(common)})")
 PYEOF
 }
-cmp_npz() {         # new_dir golden_dir : every golden *.npz present and array-equal
-  printf '+ compare npz %s vs %s\n' "$1" "$2"; [[ $DRY == 1 ]] && return 0
-  "${PYI[@]}" - "$1" "$2" <<'PYEOF'
-import sys
-from pathlib import Path
-import numpy as np
-new, gold = Path(sys.argv[1]), Path(sys.argv[2])
-files = sorted(gold.glob("*.npz")); bad = []
-for f in files:
-    a, b = np.load(new / f.name), np.load(f)
-    if sorted(a.files) != sorted(b.files) or not all(np.array_equal(a[k], b[k]) for k in b.files):
-        d = max((float(np.abs(a[k] - b[k]).max()) for k in b.files if k in a.files and a[k].shape == b[k].shape), default=-1)
-        bad.append((f.name, d))
-if bad or not files:
-    sys.exit(f"npz MISMATCH in {new}: {bad or 'no golden files'}")
-print(f"npz OK: {new.name}: {len(files)} arrays files identical")
-PYEOF
-}
-cmp_csv() {         # new golden : same shape/columns, strings equal, numbers within TOL (relative)
-  printf '+ compare csv %s vs %s (rtol %s)\n' "$1" "$2" "$TOL"; [[ $DRY == 1 ]] && return 0
-  "${PYI[@]}" - "$1" "$2" "$TOL" <<'PYEOF'
-import sys
-import numpy as np, pandas as pd
-a, b, tol = pd.read_csv(sys.argv[1]), pd.read_csv(sys.argv[2]), float(sys.argv[3])
-if list(a.columns) != list(b.columns) or a.shape != b.shape:
-    sys.exit(f"csv MISMATCH shape/columns {a.shape} vs {b.shape}")
-bad = [c for c in b.columns if not (np.allclose(a[c], b[c], rtol=tol, atol=tol, equal_nan=True)
-       if pd.api.types.is_numeric_dtype(b[c]) else a[c].astype(str).equals(b[c].astype(str)))]
-if bad:
-    sys.exit(f"csv MISMATCH in columns {bad}")
-print(f"csv OK: {sys.argv[1].rsplit('/', 1)[-1]} ({a.shape[0]} rows x {a.shape[1]} cols)")
-PYEOF
+cmp_npz() {         # new_dir golden_dir : every golden *.npz present, weights within the limits of compare_runs.py
+  local f found=0
+  for f in "$2"/*.npz; do
+    [[ -e $f ]] || continue
+    found=1; run "${PYI[@]}" -m jaxent.examples.common.compare_runs "$1/$(basename "$f")" "$f"
+  done
+  [[ $found == 1 || $DRY == 1 ]] || { echo "e2e: no golden npz files in $2" >&2; return 1; }
 }
 cmp_hier() {        # built_tree tracked_dir cumulative_built cumulative_ref
   printf '+ diff rebuilt p0 hierarchy %s vs %s (ignoring built_utc)\n' "$1" "$2"; [[ $DRY == 1 ]] && return 0
@@ -173,7 +168,7 @@ do_smoke() {
   run "${PYI[@]}" -m jaxent.examples.common.compare_runs "$s/$SM_REL" "$GOLD/$SM_REL"
   step "smoke: p1-prior / p2-prior from the golden selections"
   # The prior phases read the rule-D final-state histories named by the selection CSV; the golden bundle ships those
-  # 21 histories (-n: do not overwrite the fit just compared).
+  # 19 histories (-n: do not overwrite the fit just compared).
   run mkdir -p "$s/runs"
   run cp -rn "$GOLD/runs/." "$s/runs/"
   # manifest p0_added hierC_p1 / hierC_p2; selections 2026-11-22 (pool_xa2C) and 2026-11-24 (p1); argv not recorded.
@@ -182,6 +177,33 @@ do_smoke() {
   cmp_npz "$s/p0/hierC_p1" "$GOLD/p0/hierC_p1"
   cmp_npz "$s/p0/hierC_p2" "$GOLD/p0/hierC_p2"
   echo "SMOKE PASSED"
+}
+
+do_splits() {
+  step "splits: prepare + splits phases, folds against golden"; verify_tier inputs; verify_tier golden
+  local s=$OUT/splits
+  [[ $DRY == 1 || ! -e $s ]] || die "$s already exists: remove it or choose another OUT"
+  run "${PYI[@]}" "$RUNNER" --phase prepare --output-dir "$s"      # blocks + sequence_cluster_stratified
+  run "${PYI[@]}" "$RUNNER" --phase splits --output-dir "$s"       # stratified_pairs + sequence_cluster_pairs
+  run "${PYI[@]}" -m jaxent.examples.common.compare_outputs "$s/datasplits" "$GOLD/datasplits"
+}
+
+do_features() {
+  # argv: script_args of the bundled _featurise_a101_k109{,_single4334}/manifest.json (paths made local)
+  step "features: A101/k109 features from the raw bundle, against inputs"; verify_tier inputs; verify_tier raw
+  local f=$OUT/features d=$E/data status=0 s
+  [[ $DRY == 1 || ! -e $f ]] || die "$f already exists: remove it or choose another OUT"
+  local args=(--structure 101 --kint-file "$d/_MoPrP/hdxrate_poly_pD4p0_298K_min.dat" --contact-environment all
+              --plain-names --modes switched)
+  run "${PYI[@]}" "$E/fitting/jaxENT/featurise_CrossVal_MSAss_Filtered.py" "${args[@]}" --output-dir "$f/_featurise_a101_k109"
+  run "${PYI[@]}" "$E/fitting/jaxENT/featurise_CrossVal_MSAss_Filtered.py" "${args[@]}" \
+      --output-dir "$f/_featurise_a101_k109_single4334" \
+      --trajectory "AF2_MSAss=$d/MoPrP_max_plddt_4334.pdb" --trajectory "AF2_filtered=$d/MoPrP_max_plddt_4334.pdb"
+  for s in _featurise_a101_k109 _featurise_a101_k109_single4334; do   # manifest.json holds paths and times: not compared
+    run "${PYI[@]}" -m jaxent.examples.common.compare_outputs "$f/$s" "$E/fitting/jaxENT/$s" --label FEATURES \
+        --only 'features_*.npz' --only 'topology_*.json' || status=1
+  done
+  return $status
 }
 
 do_hierarchy() {
@@ -254,19 +276,24 @@ do_plot() {
     run mkdir -p "$st/$d"; run cp "$src/$d/selection.csv" "$st/$d/"
   done
   run "${PYI[@]}" "$st/plot_moprp_narrative_bars.py" --output-dir "$OUT/plot/$D_BARS"
-  cmp_csv "$OUT/plot/$D_BARS/narrative_folds.csv" "$GANA/$D_BARS/narrative_folds.csv"
-  cmp_csv "$OUT/plot/$D_BARS/narrative_summary.csv" "$GANA/$D_BARS/narrative_summary.csv"
+  # the plotted numbers against golden (figure_data.yaml): identical from the golden selections, within the figure
+  # tolerances from this run's own
+  local exact=(); [[ $GOLDEN == 1 ]] && exact=(--exact)
+  run "${PYI[@]}" -m jaxent.examples.common.compare_figure_data "$E/figure_data.yaml" --golden-root "$E" \
+    --new-root "$OUT" "${exact[@]}"
   echo "PLOT PASSED"
 }
 GOLD_SRC_LABEL=$GOLDEN
 
 case $STAGE in
   smoke)     do_smoke ;;
+  splits)    do_splits ;;
+  features)  do_features ;;
   hierarchy) do_hierarchy ;;
   priors)    verify_tier inputs; do_priors "$CAMP" ;;
   fits)      verify_tier inputs; do_fits ;;
   select)    verify_tier inputs; do_select ;;
-  plot)      do_plot ;;
+  plot|figures) do_plot ;;
   all)       verify_tier inputs
              if [[ -d $ROOT/artifacts/recovery_gulf_20261103 || $DRY == 1 ]]; then do_hierarchy
              else echo "study tier not unpacked: skipping hierarchy (tracked p0_hierarchy.json is used)"; fi

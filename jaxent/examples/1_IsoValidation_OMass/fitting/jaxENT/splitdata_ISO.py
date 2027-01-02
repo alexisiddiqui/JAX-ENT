@@ -59,13 +59,11 @@ def main() -> None:
     if args.num_splits < 1:
         parser.error("--num-splits must be >= 1")
 
-    HDX_dir: str = "../../data/_output"
-    HDX_dir = os.path.join(os.path.dirname(__file__), HDX_dir)
-    if not os.path.exists(HDX_dir):
-        raise FileNotFoundError(f"HDX directory does not exist: {HDX_dir}")
-
     dfrac_file: str = args.dfrac_file
     segs_file: str = args.segs_file
+    for f in (dfrac_file, segs_file):
+        if not os.path.exists(f):
+            raise FileNotFoundError(f"HDX input does not exist: {f}")
     output_dir: str = args.output_dir
     feature_topology_file: str = f"topology_{args.ensemble}.json"
     features_dir: str = args.features_dir

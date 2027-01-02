@@ -10,6 +10,7 @@ rows = aggregate MD length.  Colour bars are cropped from the same source PNGs (
 Layout/style: jaxent/examples/common/plotting/composite.py (frame-detected crops, identical axes size).
 
   python jaxent/examples/4_aSyn/analysis/composite_fig6_truncations_aSyn.py [--out <dir>] [--plots-subdir plots_feature_distributions_styled]
+         [--fit-root <dir holding the runs>]
 """
 from __future__ import annotations
 
@@ -21,6 +22,9 @@ import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt  # noqa: E402
 
+import sys  # noqa: E402
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))   # sibling module, also under python -I
 from compare_md_truncations_aSyn import (
     CAMPAIGN_NOTE, CAMPAIGN_OUT, CAMPAIGN_SETS, FIT, HERE, RULES, TITLE_KEEP, selector_text)
 
@@ -77,14 +81,17 @@ def composite(rule, loss, out, subdir):
 
 
 def main():
+    global CAMPAIGNS, LOSSES, FIT
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--out", type=Path, default=None)
     ap.add_argument("--plots-subdir", default="plots_feature_distributions_styled")
     ap.add_argument("--bv-approach", choices=sorted(CAMPAIGN_SETS), default="scale",
                     help="scale: 2026-11-14 scaled-BV runs; offset: 2026-12-07 fixed ln PF offset runs (anchor 19-21 + 71-76); "
                          "offset71: 2026-12-08 runs (anchor 71-76)")
+    ap.add_argument("--fit-root", type=Path, default=FIT,
+                    help="fitting dir that holds the runs (default: this checkout's fitting/)")
     args = ap.parse_args()
-    global CAMPAIGNS, LOSSES
+    FIT = args.fit_root
     CAMPAIGNS, LOSSES = CAMPAIGN_SETS[args.bv_approach]
     args.out = args.out or HERE / CAMPAIGN_OUT[args.bv_approach] / "fig6_composites_styled"
     args.out.mkdir(parents=True, exist_ok=True)
