@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
 # End-to-end / regression driver for the MoPrP example (2_CrossValidation).  See REPRODUCE.md.
 #
-#   OUT=/abs/scratch PY=/path/to/venv/bin/python bash e2e.sh smoke|hierarchy|priors|fits|select|plot|all
+#   OUT=/abs/scratch PY=/path/to/venv/bin/python bash e2e.sh smoke|splits|hierarchy|priors|fits|select|plot|all
 #
+#   splits     rebuild every fold set (blocks, sequence_cluster_stratified, stratified_pairs, sequence_cluster_pairs)
+#              with the runner's prepare + splits phases into $OUT/splits and compare with the golden datasplits (exact).
 #   smoke      prepare + pool-prior + his-prior + ONE fit, then p1-prior / p2-prior from the golden selections, all
 #              against golden (limits: common/compare_runs.py).  Minutes.  Needs the inputs + golden bundles.
 #   hierarchy  rebuild p0_hierarchy.json / state_ratios_cumulative.json from the study tier (optional bundle) in a
@@ -33,7 +35,7 @@ DRY=${E2E_DRY_RUN:-0}
 STAGE=${1:-}
 
 die() { echo "e2e.sh: $*" >&2; exit 2; }
-[[ -n $STAGE ]] || die "usage: OUT=<abs dir> bash e2e.sh smoke|hierarchy|priors|fits|select|plot|all"
+[[ -n $STAGE ]] || die "usage: OUT=<abs dir> bash e2e.sh smoke|splits|hierarchy|priors|fits|select|plot|all"
 [[ -n ${OUT:-} ]] || die "OUT (absolute output root) is required"
 [[ $OUT == /* ]] || die "OUT must be an absolute path"
 OUT=$(realpath -m "$OUT")
@@ -175,6 +177,15 @@ do_smoke() {
   echo "SMOKE PASSED"
 }
 
+do_splits() {
+  step "splits: prepare + splits phases, folds against golden"; verify_tier inputs; verify_tier golden
+  local s=$OUT/splits
+  [[ $DRY == 1 || ! -e $s ]] || die "$s already exists: remove it or choose another OUT"
+  run "${PYI[@]}" "$RUNNER" --phase prepare --output-dir "$s"      # blocks + sequence_cluster_stratified
+  run "${PYI[@]}" "$RUNNER" --phase splits --output-dir "$s"       # stratified_pairs + sequence_cluster_pairs
+  run "${PYI[@]}" -m jaxent.examples.common.compare_splits "$s/datasplits" "$GOLD/datasplits"
+}
+
 do_hierarchy() {
   step "hierarchy: rebuild p0_hierarchy.json from the study tier (cwd must be a repository root)"
   verify_tier inputs; verify_tier study
@@ -256,6 +267,7 @@ GOLD_SRC_LABEL=$GOLDEN
 
 case $STAGE in
   smoke)     do_smoke ;;
+  splits)    do_splits ;;
   hierarchy) do_hierarchy ;;
   priors)    verify_tier inputs; do_priors "$CAMP" ;;
   fits)      verify_tier inputs; do_fits ;;

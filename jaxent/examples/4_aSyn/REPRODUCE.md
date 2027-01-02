@@ -109,6 +109,9 @@ Cost column: provided = in `inputs` bundle, rerun = needs raw trajectories. Path
   the shaw / Tris_only / split 000 / strength 1.0 fit compared with `jaxent.examples.common.compare_runs`: bitwise identical on
   the processor type that made it (AVX-512 nodes of one cluster); another type passes within the limits listed in that script
   (frame weights 0.0005 %).
+- Splits (seconds, local): `bash e2e.sh splits` rebuilds `seqclu3_strat_segment_noNtip` for the four conditions with
+  `fitting/make_stratified_segment_splits_aSyn.py` into `$OUT/splits` and compares it with the bundled splits
+  (`jaxent.examples.common.compare_splits`; the plot is only reported). The precision files are copied from the bundle, not rebuilt.
 - Full (HPC): `bash e2e.sh campaign` then `bash e2e.sh select`; every rule must pick the strengths in the golden `picks.csv`
   (`jaxent.examples.common.compare_picks`; small drifts in the other columns are listed). The 144 raw fits per campaign are not bundled, only the selected weights. `ENSEMBLES="shaw"` limits a run;
   `E2E_DRY_RUN=1` prints the commands.

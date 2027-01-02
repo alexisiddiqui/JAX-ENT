@@ -70,9 +70,10 @@ therefore not a verified path: use the bundle.
 
 **2. Splits (inputs provided).** Three sequence-clustered splits, made on the noiseless target:
 `python fitting/jaxENT/splitdata_ISO.py --split-types sequence_cluster_stratified --n-clusters 3 --strata pairs`
-(`--num-splits` defaults to 3). The pepsin splits add `--overlap-groups`. Other options (`--ensemble`,
-`--features-dir`, `--output-dir`, `--dfrac-file`, `--segs-file`) were not recorded; the outputs are
-`datasplits_seqclu3_pairs` and `datasplits_seqclu3_pairs_pepsin_groups`.
+(`--num-splits` defaults to 3). The pepsin splits add `--overlap-groups`. The other options were not recorded, but
+`--dfrac-file`/`--segs-file` = `target_frame_uptake/<residue|pepsin>/target_dfrac.dat`/`target_segs.txt` (the noiseless
+target in `inputs`), `--features-dir fit_features --ensemble iso_bi` rebuild both outputs, `datasplits_seqclu3_pairs`
+and `datasplits_seqclu3_pairs_pepsin_groups`, byte for byte (`bash E/e2e.sh splits`, section 4).
 
 **3. Round 1 (uniform prior).** Residue layout, campaign `recipe_seqclu3_pairs_20261202`:
 ```bash
@@ -113,6 +114,10 @@ for round 1 as well to plot it.
   golden run and the four pooled priors with the golden ones via `jaxent.examples.common.compare_runs`. Bitwise
   identical on the processor type that made it (AVX-512 nodes of one cluster); another type passes within the limits
   listed in that script (frame weights 0.0005 %).
+- **Splits (seconds).** `OUT=<dir> PY=<venv python> LAYOUT=residue bash E/e2e.sh splits` (and `LAYOUT=pepsin`)
+  rebuilds the seqclu3 pairs splits with `splitdata_ISO.py` from the `inputs` bundle into `$OUT/splits_<layout>` and
+  compares them with the bundled splits via `jaxent.examples.common.compare_splits`: every file must have the same
+  content (the plots are only reported).
 - **Full campaign (HPC).** `bash E/e2e.sh all` (round 1, selection, round 2), once per layout, each fit phase
   about 3 h on 10 cores. It compares the new `picks.csv` with the golden one via
   `jaxent.examples.common.compare_picks`: every rule must pick the same strengths, except `oracle`, whose differences are

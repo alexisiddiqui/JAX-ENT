@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
 # End-to-end reproduction of the TeaA synthetic-recovery recipe (see REPRODUCE.md).
 #
-#   OUT=/abs/scratch/dir PY=/path/to/venv/bin/python bash e2e.sh smoke|round1|select|round2|figures|all
+#   OUT=/abs/scratch/dir PY=/path/to/venv/bin/python bash e2e.sh smoke|splits|round1|select|round2|figures|all
 #
+#   splits   rebuild the seqclu3 pairs splits of $LAYOUT with splitdata_ISO.py from the noiseless target in the inputs
+#            bundle (target_frame_uptake/$LAYOUT) and compare them with the bundled splits (exact; plots not checked).
 #   figures  regenerate the chapter figures and compare the plotted numbers (figure_data.yaml) with golden_figure_data/:
 #            FROM=golden (default) from the golden selection tables, values must be identical; FROM=run from
 #            $OUT/round{1,2}_$LAYOUT (after round1/select/round2), within the figure tolerances. `all` ends with it.
@@ -30,7 +32,7 @@ SELECT=$E/analysis/select_iso_recipe.py
 PLOT=$E/analysis/plot_iso_recipe_recovery.py
 
 die() { echo "e2e: $*" >&2; exit 2; }
-[[ $MODE =~ ^(smoke|round1|select|round2|figures|all)$ ]] || die "usage: bash e2e.sh smoke|round1|select|round2|figures|all"
+[[ $MODE =~ ^(smoke|splits|round1|select|round2|figures|all)$ ]] || die "usage: bash e2e.sh smoke|splits|round1|select|round2|figures|all"
 [[ -n $OUT ]] || die "OUT (absolute output root) is required"
 [[ $OUT = /* ]] || die "OUT must be an absolute path"
 OUT=$(realpath -m "$OUT")
@@ -54,12 +56,14 @@ case $LAYOUT in
     G2=recipe_seqclu3_pairs_round2_20261205
     SPLITS=$ISC/datasplits_seqclu3_pairs/sequence_cluster_stratified
     LAYOUT_FLAGS=()
+    SPLIT_FLAGS=()
     ;;
   pepsin)
     G1=recipe_seqclu3_pairs_pepsin_20261203
     G2=recipe_seqclu3_pairs_pepsin_round2_20261205
     SPLITS=$ISC/datasplits_seqclu3_pairs_pepsin_groups/sequence_cluster_stratified
     LAYOUT_FLAGS=(--layout pepsin --normalize-sparse-map-rows)
+    SPLIT_FLAGS=(--overlap-groups)
     ;;
   *) die "LAYOUT must be residue or pepsin" ;;
 esac
@@ -136,6 +140,21 @@ do_smoke() {
   return $status
 }
 
+do_splits() {
+  # REPRODUCE.md step 2 flags; the dfrac/segs/features inputs were not recorded: these (bundled noiseless target, iso_bi
+  # feature topology) rebuild the bundled splits byte for byte, full_dataset_* and plots included.
+  check_bundles 0
+  local ref new
+  ref=$(dirname "$SPLITS")
+  new=$OUT/splits_$LAYOUT/$(basename "$ref")
+  [[ $DRY == 1 || ! -e $new ]] || die "$new already exists: remove it or choose another OUT"
+  run "$PY" -I "$E/fitting/jaxENT/splitdata_ISO.py" --split-types sequence_cluster_stratified --n-clusters 3 \
+    --strata pairs "${SPLIT_FLAGS[@]}" --plot --dfrac-file "$ISC/target_frame_uptake/$LAYOUT/target_dfrac.dat" \
+    --segs-file "$ISC/target_frame_uptake/$LAYOUT/target_segs.txt" --features-dir "$ISC/fit_features" \
+    --ensemble iso_bi --output-dir "$new"
+  run "$PY" -I -m jaxent.examples.common.compare_splits "$new" "$ref"
+}
+
 do_round1() {
   check_bundles 0
   local c=$OUT/round1_$LAYOUT
@@ -178,6 +197,7 @@ do_figures() {   # FROM=golden|run, see the header
 
 case $MODE in
   smoke)  do_smoke ;;
+  splits) do_splits ;;
   round1) do_round1 ;;
   select) do_select ;;
   round2) do_round2 ;;

@@ -259,3 +259,6 @@ artifacts/
 
 # aSyn golden figure data: shipped in the 4_aSyn `figures` bundle tier, not in git
 /jaxent/examples/4_aSyn/golden_figure_data/
+
+# checksum lists written by `bundles unpack`
+.bundle-*.sha256

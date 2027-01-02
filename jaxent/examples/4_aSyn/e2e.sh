@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
 # End-to-end reproduction of the alpha-synuclein "offset71" campaigns from the data bundles (see REPRODUCE.md).
 #
-#   OUT=/abs/path/outside/repo PY=/path/to/venv/bin/python bash e2e.sh smoke|stage1|campaign|select|figures|all
+#   OUT=/abs/path/outside/repo PY=/path/to/venv/bin/python bash e2e.sh smoke|splits|stage1|campaign|select|figures|all
 #
+#   splits        rebuild the seqclu3_strat_segment_noNtip splits of all four conditions into $OUT/splits and compare
+#                 with the bundled splits (exact; the plot is not checked). The precision files are copied, not rebuilt.
 #   PY            python used for everything, always called with -I (default: python)
 #   OUT           required, absolute output root, must be outside the repository checkout
 #   JOBS          parallel stage-2 jobs per campaign (default 10; campaign script: --jobs 10)
@@ -36,7 +38,7 @@ die() { echo "e2e: $*" >&2; exit 2; }
 run() { printf '+'; printf ' %q' "$@"; echo; if [ "$DRY" != 1 ]; then "$@"; fi; }
 step() { echo; echo "=== $* $(date +%T)"; }
 
-case $MODE in smoke|stage1|campaign|select|figures|all) ;; *) die "usage: bash e2e.sh smoke|stage1|campaign|select|figures|all";; esac
+case $MODE in smoke|splits|stage1|campaign|select|figures|all) ;; *) die "usage: bash e2e.sh smoke|splits|stage1|campaign|select|figures|all";; esac
 [ -n "${OUT:-}" ] || die "OUT (absolute output root) is required"
 case $OUT in /*) ;; *) die "OUT must be absolute: $OUT";; esac
 OUT_REAL=$(realpath -m "$OUT")
@@ -102,6 +104,21 @@ do_smoke() {
   step "smoke: stage 1 tris0.25us"
   stage1_one tris0.25us "$OUT_REAL/smoke/tris0.25us_stage1"
   echo "SMOKE PASSED"
+}
+
+do_splits() {
+  # command of the make_stratified_segment_splits_aSyn.py docstring. The precision files are not split outputs: the
+  # script copies them from --precision-from, here the bundled copies next to the reference splits.
+  local s=$OUT_REAL/splits c failed=0
+  [ "$DRY" = 1 ] || [ ! -e "$s" ] || die "$s already exists: remove it or choose another OUT"
+  step "splits: rebuild $SPLIT"
+  run "${PYI[@]}" "$F/make_stratified_segment_splits_aSyn.py" --n-clusters 3 --name $SPLIT \
+      --out-root "$s" --precision-root "$F/_datasplits" --precision-from $SPLIT
+  for c in ${CONDITIONS//,/ }; do
+    step "splits: $c against the bundle"
+    run "${PYI[@]}" -m jaxent.examples.common.compare_splits "$s/$c/$SPLIT" "$F/_datasplits/$c/$SPLIT" || failed=1
+  done
+  return $failed
 }
 
 do_stage1() {
@@ -210,6 +227,7 @@ do_figures() {
 
 case $MODE in
   smoke)    do_smoke;;
+  splits)   do_splits;;
   stage1)   do_stage1;;
   campaign) do_campaign;;
   select)   do_select;;

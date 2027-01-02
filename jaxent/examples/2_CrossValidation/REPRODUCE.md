@@ -114,6 +114,7 @@ The whole `_moprp_bv_prior_20261116` campaign (118 arms, 46,728 specs, 136 GB, 5
 ```bash
 export PY=<ISO>/venv/bin/python OUT=/abs/scratch/moprp_e2e JOBS=10
 bash jaxent/examples/2_CrossValidation/e2e.sh smoke       # minutes
+bash jaxent/examples/2_CrossValidation/e2e.sh splits      # seconds: prepare + splits phases, every fold set against golden
 bash jaxent/examples/2_CrossValidation/e2e.sh hierarchy   # needs the study tier
 bash jaxent/examples/2_CrossValidation/e2e.sh plot        # GOLDEN=1: golden selection csvs -> narrative bars
 bash jaxent/examples/2_CrossValidation/e2e.sh all         # HPC: priors, fit chain with selections, plot from $OUT

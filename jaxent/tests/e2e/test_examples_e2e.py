@@ -3,6 +3,8 @@
 Both kinds drive the examples' own `e2e.sh` scripts, which hold the exact flags and the golden comparisons:
 
     pytest jaxent/tests/e2e -m e2e_smoke     # minutes: one fit per example against the golden bundle (limits: compare_runs.py)
+    pytest jaxent/tests/e2e -m e2e_splits    # minutes: every thesis data split rebuilt by its own script from the inputs
+                            # bundle; the fold sets must equal the bundled splits exactly (compare_splits.py)
     pytest jaxent/tests/e2e -m e2e_figures   # minutes: every chapter figure regenerated from the golden selections; the numbers each
                             # figure plots must equal the golden figure data (figure_data.yaml per example)
     E2E_FULL_OUT=/abs/dir pytest jaxent/tests/e2e -m e2e_full
@@ -65,6 +67,19 @@ def test_smoke(case, tmp_path):
         pytest.skip(f"{example}: inputs/golden bundles not unpacked")
     stdout = run_e2e(example, "smoke", tmp_path / case, env)
     assert "PASS" in stdout
+
+
+SPLIT_TIERS = {TEAA: ("inputs",), MOPRP: ("inputs", "golden"), ASYN: ("inputs", "golden")}
+
+
+@pytest.mark.e2e_splits
+@pytest.mark.parametrize("case", list(CASES))
+def test_splits(case, tmp_path):
+    example, env = CASES[case]
+    if not bundles_present(example, SPLIT_TIERS[example]):
+        pytest.skip(f"{example}: bundles {SPLIT_TIERS[example]} not unpacked")
+    stdout = run_e2e(example, "splits", tmp_path / case, env)
+    assert "SPLITS MATCH" in stdout and "SPLITS DIFFER" not in stdout
 
 
 def missing(reason):
